@@ -1,0 +1,9 @@
+# Copy this file to `local.properties` (git-ignored) and fill in the values.
+# Android Studio also writes sdk.dir here automatically on first sync.
+
+# Path to your Android SDK (Android Studio sets this for you on sync).
+# sdk.dir=/Users/you/Library/Android/sdk
+
+# Google Maps SDK for Android key (Phase 1). Safe to leave blank for the
+# Phase 0 skeleton; the map screen is not wired up yet.
+MAPS_API_KEY=

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Base application theme. Compose drives the real UI theming (ui/theme/Theme.kt);
+         this XML theme only needs to be a valid Material 3 parent so the manifest and
+         the launch window render correctly. -->
+    <style name="Theme.SafePathAI" parent="android:Theme.Material.Light.NoActionBar" />
+</resources>

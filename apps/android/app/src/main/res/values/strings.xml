@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SafePath AI</string>
+
+    <!-- Risk legend labels (mirror the shared riskLevel enum: low | medium | high). -->
+    <string name="risk_low">Low</string>
+    <string name="risk_medium">Medium</string>
+    <string name="risk_high">High</string>
+</resources>
