@@ -12,7 +12,7 @@ dashboard.
 
 ```
 apps/
-  android/                      # Kotlin (or Flutter) driver app · Maps SDK · Gemma · voice
+  android/                      # Kotlin driver app · Maps SDK · Gemma · voice
   dashboard/                    # React police/government dashboard
 services/
   road-intelligence-service/    # Spring Boot — orchestration, DB, routing, hazards, dashboard
@@ -27,7 +27,7 @@ docker-compose.yml              # postgres(PostGIS) + ai-service + backend + das
 
 ```bash
 docker compose up          # postgres + ai-service + backend + dashboard
-# Android/Flutter app runs separately on a device/emulator.
+# Android app runs separately on a device/emulator.
 ```
 
 ## Docs & plan

@@ -6,9 +6,9 @@ This is the hero moment for the demo.
 ## Ordered tasks `[android-engineer + ui-ux-designer]`
 
 1. [ ] **Gemma spike first (de-risk early).** Get Gemma 3 1B running on a **real device**
-       (MediaPipe LLM Inference for Kotlin / `flutter_gemma` for Flutter). Confirm latency
-       is acceptable before building UI on top. If flaky, fall back to Gemini API for the
-       explanation (still Google) but keep pushing on-device.
+       via **MediaPipe LLM Inference** (Kotlin). Confirm latency is acceptable before
+       building UI on top. If on-device is flaky, fall back to the Gemini API for the
+       explanation (still Google) but keep pushing on-device — it's the differentiator.
 2. [ ] Prompt template: map API factor codes → a stable prompt
        (e.g. `"Warn a driver. Risk {level}. Factors: {factors}. One short sentence + advice."`).
 3. [ ] "⚠ High-risk ahead — **Why?**" tap → Gemma generates the explanation from the

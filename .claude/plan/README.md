@@ -4,9 +4,9 @@ This folder is the **granular, ordered execution plan**. It's the detailed versi
 high-level [`../docs/05-build-order.md`](../docs/05-build-order.md). Each phase file lists
 ordered tasks with an owner persona, dependencies, and a definition of done.
 
-> **App framework decision is pending** (Kotlin vs Flutter — see the recommendation in
-> chat). App-track tasks are written at the *capability* level so they hold either way;
-> only the setup commands differ.
+> **App framework: native Android (Kotlin + Jetpack Compose)** — decided. Chosen for the
+> most reliable on-device Gemma (official MediaPipe LLM Inference) and the strongest
+> native-Google story.
 
 ## Design standards (important)
 

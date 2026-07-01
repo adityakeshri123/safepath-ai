@@ -16,7 +16,7 @@
    - [ ] `services/road-intelligence-service/` — Spring Boot init (Java 21, Maven),
          `Dockerfile`, health endpoint.
    - [ ] `apps/dashboard/` — Vite + React + TS, `Dockerfile`.
-   - [ ] `apps/android/` — Android (Kotlin) **or** Flutter project (pending decision).
+   - [ ] `apps/android/` — native Android project (Kotlin, Jetpack Compose, MVVM).
 
 3. **Freeze the API contract** `[system-architect + backend-engineer]`
    - [ ] Write the OpenAPI file from `docs/04-api-spec.md`.
