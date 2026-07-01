@@ -23,12 +23,30 @@ docker-compose.yml              # postgres(PostGIS) + ai-service + backend + das
 **Firm rule:** all AI/ML is Python (`ai-service`); all backend logic is Spring
 (`road-intelligence-service`); apps call only Spring; everything runs on Docker.
 
-## Getting started
+## Quick start
+
+Prerequisites: **Docker Desktop**, plus **JDK 21 / Node 20 / Python 3.11** for local dev,
+and **Android Studio** (a physical device is best for on-device Gemma). Full per-OS steps,
+single-service dev, Android setup, and troubleshooting: **[SETUP.md](SETUP.md)**.
 
 ```bash
-docker compose up          # postgres + ai-service + backend + dashboard
-# Android app runs separately on a device/emulator.
+gh repo clone keshriaditya123/safepath-ai   # or git clone via SSH/HTTPS
+cd safepath-ai
+cp .env.example .env          # then fill in Google Maps + (optional) Gemini keys
+docker compose up --build     # postgres + ai-service + backend + dashboard
 ```
+Or with the Makefile: `make setup && make up` (`make help` lists all targets).
+
+| Service | URL |
+|---------|-----|
+| ai-service | http://localhost:8000/health |
+| backend | http://localhost:8080/api/v1 |
+| dashboard | http://localhost:5173 |
+
+The Android app runs from Android Studio (open `apps/android/`) — see [SETUP.md](SETUP.md).
+
+> This is the setup **contract**; it becomes fully runnable after Phase 0 scaffolding
+> (`.claude/plan/phase-0-foundation.md`).
 
 ## Docs & plan
 

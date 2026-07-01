@@ -8,7 +8,7 @@
 1. **Repo** `[system-architect]`
    - [x] Private GitHub repo `safepath-ai` (personal account).
    - [ ] Branch strategy: `main` + short-lived feature branches.
-   - [ ] Root `README.md`, `.gitignore`, `.env.example`.
+   - [ ] Root `README.md`, `.gitignore`, `.env.example`, `SETUP.md`, `Makefile`.
 
 2. **Monorepo scaffold** (minimal but runnable) `[each persona]`
    - [ ] `services/ai-service/` — FastAPI hello-world, `requirements.txt`, `Dockerfile`,
@@ -37,6 +37,7 @@ None. This is the root.
 
 ## Definition of done
 - `docker compose up` starts postgres + ai-service + backend + dashboard with health checks green.
+- A teammate on a **fresh laptop** can follow `SETUP.md` end-to-end and reach every health check green.
 - The mock returns valid JSON for every contract endpoint.
 - Shared enums exist in one place and are referenced by name in the contract.
 

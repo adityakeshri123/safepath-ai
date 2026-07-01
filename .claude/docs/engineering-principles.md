@@ -46,3 +46,17 @@ scalable, extensible, and industry-standard:
 - **Shared vocabularies** (enums) defined once and reused everywhere.
 - Prefer simple, proven tech over clever infra. Optimize for a fast, credible build — not
   for scale we won't hit during the hackathon.
+
+## Reproducible setup (rule)
+
+Anyone must be able to clone and run on a fresh laptop. Every service and feature MUST:
+
+- **Run via `docker compose up`** — no undocumented manual steps.
+- **Declare all config in `.env.example`** with safe defaults; read config from env — never
+  hardcode secrets, URLs, or ports.
+- **Expose a health check** (`/health` or `/actuator/health`).
+- **Document its manual run command** in `SETUP.md` (Sections 5–6).
+- Use **service names** for in-cluster URLs (`http://ai-service:8000`), not `localhost`.
+
+If you add or change a service, update `docker-compose.yml`, `.env.example`, and `SETUP.md`
+in the same change. `system-architect` enforces this.

@@ -11,7 +11,9 @@ and `.claude/docs/02-architecture.md` first.
 
 - **All AI/ML is Python** in `services/ai-service`. **All backend logic is Spring Boot**
   in `road-intelligence-service`. Apps call only Spring; Spring calls ai-service.
-- **Everything runs on Docker Compose.** New components must land in `docker-compose.yml`.
+- **Everything runs on Docker Compose.** New components must land in `docker-compose.yml`,
+  declare config in `.env.example`, expose a health check, and be documented in `SETUP.md`
+  (see `engineering-principles.md → Reproducible setup`).
 - **Contract-first.** Any API change updates `04-api-spec.md` / `07-risk-engine.md` first,
   then all consumers. Keep shared enums (risk levels, factor codes, hazard types) in sync.
 - **Precompute offline, adjust online.** Don't put heavy ML in the request path.
