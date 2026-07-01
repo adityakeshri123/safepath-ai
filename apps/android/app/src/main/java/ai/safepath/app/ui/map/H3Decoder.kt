@@ -1,0 +1,39 @@
+package ai.safepath.app.ui.map
+
+import android.util.Log
+import com.google.android.gms.maps.model.LatLng
+import com.uber.h3core.H3Core
+
+/**
+ * Decodes H3 cell indexes (from the backend heatmap) to their lat/lng centres so each
+ * cell can be drawn on the map. The app only decodes + renders — it never buckets points
+ * into cells or scores them (that is the backend/model's job).
+ *
+ * The Uber H3 Java binding's `cellToLatLng` returns a [com.uber.h3core.util.LatLng] in
+ * DEGREES (the binding converts from radians internally), which maps directly onto the
+ * Maps `LatLng`.
+ */
+object H3Decoder {
+
+    private const val TAG = "H3Decoder"
+
+    // H3Core.newInstance() loads the native lib; build once and reuse.
+    private val h3: H3Core? by lazy {
+        runCatching { H3Core.newInstance() }
+            .onFailure { Log.e(TAG, "Failed to init H3Core", it) }
+            .getOrNull()
+    }
+
+    /**
+     * Centre of the H3 cell, or `null` if the index is invalid / H3 failed to load.
+     * Bad cells are skipped rather than crashing the map.
+     */
+    fun cellCenter(h3Index: String): LatLng? {
+        val core = h3 ?: return null
+        return runCatching {
+            val center = core.cellToLatLng(h3Index) // degrees
+            LatLng(center.lat, center.lng)
+        }.onFailure { Log.w(TAG, "Could not decode H3 cell '$h3Index'", it) }
+            .getOrNull()
+    }
+}

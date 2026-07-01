@@ -28,10 +28,9 @@ This is the core of the product. Detailed engine spec: [`../docs/07-risk-engine.
 12. [ ] Public `GET /api/v1/risk/heatmap` → reads precomputed tiles / calls `/predict/heatmap`;
         cache tiles.
 
-### A · App — map + overlay `[android-engineer + ui-ux-designer]`
-13. [ ] App screen with Google Maps embedded (feature 1).
-14. [ ] Fetch `/risk/heatmap` and draw the 🟢🟡🔴 overlay (feature 2) — build against the
-        mock first, switch to live.
+### A · App — map + overlay `[android-engineer + ui-ux-designer]` — ✅ code-complete (run in Android Studio)
+13. [x] App screen with Google Maps embedded (feature 1).
+14. [x] Fetch `/risk/heatmap` and draw the 🟢🟡🔴 overlay (feature 2); community hazards as markers.
 
 ## Dependencies
 Phase 0 (contract + mock + scaffold). App track uses the mock until backend #11–12 land.

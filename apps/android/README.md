@@ -6,8 +6,11 @@ a 🟢🟡🔴 risk overlay on the map, and on-device Gemma that explains *why* 
 - **Stack:** Kotlin, Jetpack Compose, Material 3, MVVM (ViewModel + coroutines/Flow).
 - **Talks only to Spring** (`/api/v1`) — never to the Python ai-service directly.
 - **Package / namespace:** `ai.safepath.app`
-- **Phase 0 status:** runnable "Hello" Compose skeleton (map, networking, Gemma, and
-  voice are stubbed with clear TODOs + commented dependency hooks).
+- **Phase 1 status (tasks 13–14):** live map screen — a Google Map centred on Bengaluru
+  with the 🟢🟡🔴 **risk heatmap** (from `GET /api/v1/risk/heatmap`) and community
+  **hazard markers** (`GET /api/v1/hazards`), driven by a `MapViewModel` (MVVM +
+  coroutines/Flow). Gemma, voice, hazard reporting, and routing remain stubbed with
+  clear Phase 2/3 TODOs.
 
 ## Toolchain versions
 
@@ -33,15 +36,19 @@ a 🟢🟡🔴 risk overlay on the map, and on-device Gemma that explains *why* 
    - downloads all declared dependencies (Compose BOM, AndroidX, etc.).
    > This requires network access on first sync. Nothing was run/downloaded when the
    > project was scaffolded.
-4. Pick a device/emulator (API 26+) and **Run** ▶. You should see the "SafePath AI"
-   screen with the 🟢🟡🔴 risk legend.
+4. Set your Maps key and start the backend (see **Configuration** below) — the map and
+   the risk overlay need both.
+5. Pick a device/emulator (API 26+) and **Run** ▶. You should see a Google Map centred on
+   Bengaluru (Silk Board) with the 🟢🟡🔴 risk overlay + hazard markers and the labelled
+   legend. Without a Maps key the map tiles stay blank; without the backend the overlay is
+   empty and an error banner appears.
 
 > If you prefer the CLI after the IDE has generated the wrapper JAR:
 > `cd apps/android && ./gradlew :app:assembleDebug`.
 
 ## Configuration
 
-### 1. Maps API key (needed from Phase 1)
+### 1. Maps API key (required for the map)
 
 Copy the example and add your key:
 
@@ -55,10 +62,18 @@ Then set in `apps/android/local.properties` (git-ignored):
 MAPS_API_KEY=YOUR_GOOGLE_MAPS_ANDROID_KEY
 ```
 
+Get the key from the **Google Cloud Console**:
+
+1. Create/select a project and open **APIs & Services → Library**.
+2. Enable **"Maps SDK for Android"**.
+3. **APIs & Services → Credentials → Create credentials → API key**, then (recommended)
+   restrict it to Android apps using this app's package `ai.safepath.app` + your debug
+   SHA-1.
+
 This value is injected into the manifest as `${MAPS_API_KEY}` (for the
-`com.google.android.geo.API_KEY` meta-data) **and** exposed as
-`BuildConfig.MAPS_API_KEY`. It defaults to an empty string, so the Phase 0
-skeleton builds without a key.
+`com.google.android.geo.API_KEY` meta-data) **and** exposed as `BuildConfig.MAPS_API_KEY`.
+It defaults to an empty string so the project still builds, but the map tiles render blank
+until a valid key is set.
 
 ### 2. Backend base URL
 
@@ -71,8 +86,15 @@ The app talks to the Spring backend at `/api/v1`. The base URL lives in
 - **Production:** an HTTPS URL. (`usesCleartextTraffic="true"` is set only to allow
   plain-HTTP against `10.0.2.2` / LAN during local dev — remove for release.)
 
-Build against the **Postman mock** first (Phase 0 deliverable), then switch to the
-live backend once `/risk/*` lands.
+The map overlay and hazard markers need the backend **running**. Bring the stack up from
+the repo root with `docker compose up` (starts postgres + ai-service + backend), then the
+app reaches Spring at `http://10.0.2.2:8080/api/v1/` from the emulator. You can also build
+against the **Postman mock** first, then switch to the live backend once `/risk/*` and
+`/hazards` land. If the backend is unreachable the map still loads (tiles need the Maps
+key) but the overlay is empty and an error banner is shown.
+
+To override the base URL for a physical device, change the `API_BASE_URL`
+`buildConfigField` in `app/build.gradle.kts` to your host's LAN IP.
 
 ## Project layout
 
@@ -88,10 +110,19 @@ apps/android/
    ├─ build.gradle.kts          # com.android.application module
    ├─ proguard-rules.pro
    └─ src/main/
-      ├─ AndroidManifest.xml     # INTERNET perm, launcher Activity, Maps meta-data (commented)
+      ├─ AndroidManifest.xml     # INTERNET + location perms, launcher Activity, Maps meta-data
       ├─ java/ai/safepath/app/
       │  ├─ SafePathApplication.kt
-      │  ├─ MainActivity.kt      # "Hello" Compose screen + risk legend
+      │  ├─ MainActivity.kt      # hosts MapScreen
+      │  ├─ data/                # API layer (talks only to Spring /api/v1)
+      │  │  ├─ Models.kt         # HeatmapResponse/HeatmapCell, Hazard, RiskLevel enum
+      │  │  ├─ SafePathApi.kt    # Retrofit: getHeatmap(bbox,time), getHazards(bbox,since)
+      │  │  ├─ RetrofitClient.kt # BuildConfig.API_BASE_URL + OkHttp logging
+      │  │  └─ RiskRepository.kt # thin wrapper over the API
+      │  ├─ ui/map/              # MVVM map feature
+      │  │  ├─ MapViewModel.kt   # StateFlow<MapUiState>; loads viewport via coroutines
+      │  │  ├─ MapScreen.kt      # GoogleMap + risk circles + hazard markers + legend
+      │  │  └─ H3Decoder.kt      # decode H3 cell → lat/lng center (Uber H3)
       │  └─ ui/theme/            # Color.kt (risk tokens), Theme.kt, Type.kt
       └─ res/                    # strings, colors, themes, adaptive launcher icon
 ```
@@ -99,17 +130,20 @@ apps/android/
 ## Roadmap TODOs
 
 ### Phase 1 — Map + risk overlay (this app's core "wow")
-- [ ] Add **Google Maps SDK** (`play-services-maps`) + **Maps Compose**
-      (`maps-compose`) — dependency lines are already commented in `app/build.gradle.kts`.
-- [ ] Uncomment the `com.google.android.geo.API_KEY` meta-data in the manifest and
-      supply `MAPS_API_KEY` in `local.properties`.
-- [ ] Embed the map in `MainActivity` (replace the placeholder `HomeScreen`).
-- [ ] Add the **network layer** (Retrofit/OkHttp) — typed client to Spring `/api/v1`
-      only. Add a `MapViewModel` (MVVM).
-- [ ] Fetch `GET /api/v1/risk/heatmap` and draw the **🟢🟡🔴 overlay** from the H3 cells.
+- [x] Add **Google Maps SDK** (`play-services-maps`) + **Maps Compose** (`maps-compose`
+      + `maps-compose-utils`) and `android-maps-utils`.
+- [x] Enable the `com.google.android.geo.API_KEY` meta-data in the manifest (fed from
+      `MAPS_API_KEY` in `local.properties`).
+- [x] Embed the map in `MainActivity` (now hosts `MapScreen`).
+- [x] Add the **network layer** (Retrofit/OkHttp + Gson) — typed client to Spring
+      `/api/v1` only (`data/`). Add a `MapViewModel` (MVVM, `StateFlow`).
+- [x] Fetch `GET /api/v1/risk/heatmap` and draw the **🟢🟡🔴 overlay** — each H3 cell is
+      decoded to its lat/lng center (Uber H3) and drawn as a translucent circle. Also
+      fetch `GET /api/v1/hazards` and draw a marker per hazard.
 - [ ] Add **Room** for offline-first caching of risk tiles + routes (respect `ttlSeconds`)
       and to queue offline hazard reports for later sync.
-- [ ] Location permissions + show the driver's position.
+- [ ] Location permissions are declared; still TODO: runtime request + show the driver's
+      position. Consider true H3 hexagon polygons (`cellToBoundary`) instead of circles.
 
 ### Phase 2 — On-device Gemma + voice
 - [ ] Integrate **MediaPipe LLM Inference** to run **Gemma 3 1B** on-device

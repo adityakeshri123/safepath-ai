@@ -90,19 +90,35 @@ dependencies {
 
     // MVVM: ViewModel wired into Compose (used from Phase 1 onward).
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+    // collectAsStateWithLifecycle — lifecycle-aware StateFlow collection in Compose.
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
 
-    // --- Phase 1 (Maps + risk overlay) — ENABLE when the map screen lands ---
-    // TODO(Phase 1): Google Maps SDK for Android + Maps Compose to embed the map
-    //   and draw the 🟢🟡🔴 risk overlay from GET /api/v1/risk/heatmap.
-    // implementation("com.google.android.gms:play-services-maps:19.0.0")
-    // implementation("com.google.maps.android:maps-compose:6.1.2")
-    //
-    // TODO(Phase 1): Networking to talk ONLY to Spring /api/v1 (never ai-service).
-    // implementation("com.squareup.retrofit2:retrofit:2.11.0")
-    // implementation("com.squareup.retrofit2:converter-moshi:2.11.0")
-    // implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
-    //
-    // TODO(Phase 1): Room for offline-first risk-tile / route cache + queued hazards.
+    // Kotlin coroutines — powers the ViewModel's viewportLoad + StateFlow plumbing.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // --- Phase 1 (Maps + risk overlay) — ENABLED (tasks 13–14) --------------
+    // Google Maps SDK for Android + Maps Compose to embed the map and draw the
+    // 🟢🟡🔴 risk overlay from GET /api/v1/risk/heatmap.
+    implementation("com.google.android.gms:play-services-maps:19.0.0")
+    implementation("com.google.maps.android:maps-compose:6.1.2")
+    implementation("com.google.maps.android:maps-compose-utils:6.1.2")
+    // Android Maps utility library (spherical geometry, clustering helpers used later).
+    implementation("com.google.maps.android:android-maps-utils:3.8.2")
+
+    // Uber H3 — decode heatmap cell IDs (H3 indexes) to their lat/lng centers so
+    // each cell can be drawn as a translucent circle on the map. Backend owns the
+    // scoring; the app only decodes + renders.
+    implementation("com.uber:h3:4.1.3")
+
+    // --- Networking: talk ONLY to Spring /api/v1 (never ai-service) ---------
+    implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    implementation("com.squareup.retrofit2:converter-gson:2.11.0")
+    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+
+    // --- Phase 1 (offline cache) — ENABLE for offline-first risk tiles -------
+    // TODO(Phase 1): Room for offline-first risk-tile / route cache + queued hazards
+    //   (respect heatmap `ttlSeconds`). Also wire location permissions + the driver's
+    //   position marker on the map.
     // implementation("androidx.room:room-runtime:2.6.1")
     // implementation("androidx.room:room-ktx:2.6.1")
     // ksp("androidx.room:room-compiler:2.6.1")  // (add the KSP plugin as well)

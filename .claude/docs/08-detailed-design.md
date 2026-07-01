@@ -128,4 +128,8 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   **Persistence upgrade (this change):** move all data into Postgres (backend + JPA), commit
   seed data under `db/seed/`, add `db/backup/` + `make db-dump/db-restore`. Generic schema;
   synthetic seed now, real in Phase 7.
+- **App track (map + overlay)** — Android: Google Map + live risk heatmap (H3 cell →
+  colored circle from `/risk/heatmap`) + hazard markers; MVVM + Retrofit to `/api/v1`
+  (maps-compose 6.1.2, Uber h3 4.1.3, Retrofit 2.11). Code-complete; built/run in Android
+  Studio (needs `MAPS_API_KEY` + backend running).
 - _(next phases append here)_
