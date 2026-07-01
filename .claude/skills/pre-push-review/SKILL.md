@@ -29,8 +29,9 @@ silently.
 If you changed any API, complete the `/update-api-contract` checklist (docs, OpenAPI,
 backend DTOs, Postman, consumers).
 
-## 4. Update the plan
-Tick the relevant `.claude/plan/phase-*.md` checkboxes; adjust docs if the design shifted.
+## 4. Update the plan + design doc
+Tick the relevant `.claude/plan/phase-*.md` checkboxes, and append a dated Design Log entry
+(+ refresh the DB diagram/flows) in `.claude/docs/08-detailed-design.md`.
 
 ## 5. Branch nomenclature + push + open PR
 **Branch naming — always prefixed, one branch per phase/topic, never commit to `main`:**

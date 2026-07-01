@@ -30,6 +30,10 @@ industry-standard**:
 | 4 | [Dashboard](phase-4-dashboard.md) | Police/govt web dashboard | City risk + hazards from authority's view |
 | 5 | [Resilience & Polish](phase-5-resilience-polish.md) | Offline fallback + states + seed data | Airplane-mode demo works end-to-end |
 | 6 | [Demo & Pitch](phase-6-demo.md) | Rehearse, backup, seed, pitch | Rehearsed 3-min demo + fallback recording |
+| 7 | [Real Data Ingestion](phase-7-real-data-ingestion.md) | **(LAST, optional)** swap curated+synthetic for real data (Gemini/OSM/gov) + retrain | Model trained on real Bengaluru data; metrics vs synthetic baseline |
+
+> Phases 0–6 are the hackathon build (demo runs on curated+synthetic data). **Phase 7 is
+> the post-demo real-data upgrade** — deliberately last; needs network + API keys.
 
 ## How it parallelizes (after Phase 0)
 

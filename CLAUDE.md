@@ -59,6 +59,7 @@ Python + React). Each sub-project has its own build system and talks over HTTP.
 | [`.claude/docs/05-build-order.md`](.claude/docs/05-build-order.md) | Phased build sequence + ownership |
 | [`.claude/docs/06-demo-and-pitch.md`](.claude/docs/06-demo-and-pitch.md) | Demo script + judging alignment |
 | [`.claude/docs/07-risk-engine.md`](.claude/docs/07-risk-engine.md) | **The risk core engine: data collection, training, AI-service API** |
+| [`.claude/docs/08-detailed-design.md`](.claude/docs/08-detailed-design.md) | **Living detailed design: model lifecycle, data storage, DB diagram (update each phase)** |
 | [`.claude/docs/engineering-principles.md`](.claude/docs/engineering-principles.md) | Shared decision rules all personas follow |
 
 ## Personas
