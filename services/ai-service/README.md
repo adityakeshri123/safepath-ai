@@ -52,6 +52,7 @@ label.py        transparent 0–10 risk target (blackspot weight × road × cont
 factors.py      map model features / SHAP → fixed FactorCode vocabulary
 train.py        train XGBoost, SHAP, GEOGRAPHIC hold-out → models/*  (entrypoint)
 precompute.py   score segments × time-bucket → models/precomputed_risk.parquet
+export_seed.py  export deterministic seed CSVs matching db/init.sql (see below)
 ```
 
 Run the whole pipeline (writes all artifacts to `models/`):
@@ -66,6 +67,43 @@ Artifacts (generated — **not committed**, built at Docker build):
 `models/risk-xgb.ubj`, `models/feature_schema.json`, `models/metrics.json`,
 `models/precomputed_risk.parquet`. Only the curated
 `training/data/blackspots.csv` source is committed.
+
+## Seed export (→ Postgres, DB-free)
+
+`training/export_seed.py` runs the SAME seeded (seed=42) pipeline and writes
+three CSVs whose columns **exactly match** `db/init.sql` so the backend can load
+them into Postgres on a fresh volume (doc 08 §3/§4). The ai-service stays
+DB-free — it only writes flat CSVs (stdlib `csv`, UTF-8, proper quoting).
+
+```bash
+cd services/ai-service
+python -m training.export_seed --out ../../db/seed   # default: $SEED_OUT or /export
+```
+
+The precomputed rows are the model's scored grid × time buckets — the same data
+that backs `/predict/heatmap`. If `models/risk-xgb.ubj` is missing it trains
+first. Deterministic: re-running produces byte-identical CSVs.
+
+`training.train` also emits these CSVs at the end when `$SEED_OUT` is set (so a
+Docker build can bake them), while `export_seed` stays independently runnable.
+
+| CSV (→ table) | Columns (order = `db/init.sql`) |
+| --- | --- |
+| `black_spot.csv` | `id,name,area,corridor,lat,lng,accident_count,fatal,grievous,minor,danger_weight,cause,source` |
+| `road_segment.csv` | `id,corridor,lat,lng,road_type,lanes,speed_limit,junction,distance_to_nearest_blackspot,blackspot_weight` |
+| `precomputed_risk.csv` | `segment_id,time_bucket,risk_score,risk_level,factors,h3` |
+
+Column-mapping notes:
+- `black_spot.source` is always `"curated"` (schema: `source='curated'` now).
+- `black_spot.grievous` ← curated CSV's `serious` column (schema uses MoRTH
+  `grievous` naming); `black_spot.id` is a derived deterministic key
+  (`bs_<corridor>_<nn>`) since the curated source has no id column;
+  `danger_weight` = the black spot's severity-weighted danger (0..1).
+- `road_segment.junction` is written as `true`/`false` (BOOLEAN column).
+- `precomputed_risk.segment_id` ← `Segment.seg_id` (FK → `road_segment.id`);
+  `factors` = top SHAP-derived `FactorCode`s (same mapping as `/predict`)
+  joined with `;` so the value survives the CSV comma; `risk_level` =
+  `low|medium|high`.
 
 ## Run locally
 

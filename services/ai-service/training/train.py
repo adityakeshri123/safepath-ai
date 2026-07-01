@@ -7,9 +7,15 @@ Runs the whole reproducible pipeline and writes all artifacts:
     train   → XGBoost regressor + SHAP + GEOGRAPHIC hold-out eval
     export  → models/risk-xgb.ubj, feature_schema.json, metrics.json
     precompute → models/precomputed_risk.parquet (segment × time-bucket tiles)
+    seed export (optional) → db/seed CSVs when $SEED_OUT is set (see export_seed.py)
 
 Everything is seeded (numpy + XGBoost + python `random`) so re-running produces
 identical artifacts. No network is used.
+
+When the `SEED_OUT` env var is set, the run ALSO writes the Postgres seed CSVs
+(black_spot / road_segment / precomputed_risk) via `training.export_seed`, so a
+Docker build can bake them out. `export_seed` is also runnable on its own:
+`python -m training.export_seed --out <dir>`.
 
 Run:
     python -m training.train
@@ -220,6 +226,18 @@ def main() -> int:
 
     n_cells = precompute_and_write(final_model, feature_order)
     print(f"[train] wrote {n_cells} precomputed risk cells")
+
+    # --- optional seed export (Docker build emits db/seed CSVs) -------------
+    # When $SEED_OUT is set, also write the Postgres seed CSVs so a build can
+    # bake them out. Kept optional so a plain `python -m training.train` still
+    # only produces model artifacts; export_seed remains independently runnable.
+    seed_out = os.environ.get("SEED_OUT")
+    if seed_out:
+        print(f"[train] SEED_OUT set → exporting seed CSVs to {seed_out} ...")
+        from .export_seed import export_seed
+
+        counts = export_seed(seed_out)
+        print(f"[train] exported seed CSVs: {counts}")
 
     print("[train] DONE.")
     return 0
