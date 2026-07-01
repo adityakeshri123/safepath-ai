@@ -37,4 +37,24 @@ class RiskRepository(
         bbox = bboxParam(minLng, minLat, maxLng, maxLat),
         since = since,
     )
+
+    /**
+     * Score a single point via `POST /api/v1/risk/score`. Returns the first [ScoreResult]
+     * (the app scores one point at a time — the tapped cell or the driver's position) so
+     * the UI has a `riskScore` + factor codes for Gemma to EXPLAIN.
+     *
+     * @param context optional live context (timestamp/weather/traffic); the backend fills
+     *   gaps. Returns `null` if the backend returns no results.
+     */
+    suspend fun score(
+        lat: Double,
+        lng: Double,
+        context: ScoreContext? = null,
+        id: String? = null,
+    ): ScoreResult? = api.score(
+        ScoreRequest(
+            points = listOf(ScorePoint(id = id, lat = lat, lng = lng)),
+            context = context,
+        ),
+    ).results.firstOrNull()
 }

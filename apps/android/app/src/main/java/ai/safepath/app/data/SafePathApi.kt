@@ -1,6 +1,8 @@
 package ai.safepath.app.data
 
+import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.POST
 import retrofit2.http.Query
 
 /**
@@ -42,9 +44,18 @@ interface SafePathApi {
         @Query("since") since: String? = null,
     ): HazardsResponse
 
+    /**
+     * `POST /api/v1/risk/score`
+     *
+     * Scores one or more points given live context and returns `riskScore` +
+     * `riskLevel` + the ordered top-N `factors` (fixed vocabulary). The app feeds those
+     * factors to on-device Gemma to EXPLAIN the risk — the numeric score always comes
+     * from the backend (Gemma never predicts).
+     */
+    @POST("risk/score")
+    suspend fun score(@Body request: ScoreRequest): ScoreResponse
+
     // TODO(Phase 3): POST hazards (report), POST hazards/{id}/vote, POST route/safe.
-    // TODO(Phase 2): POST risk/score is consumed indirectly — Gemma explains the
-    //   returned factors on-device; it never scores.
 }
 
 /**

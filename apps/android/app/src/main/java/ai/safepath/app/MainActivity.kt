@@ -19,8 +19,10 @@ import ai.safepath.app.ui.theme.SafePathAITheme
  * the live risk heatmap (🟢🟡🔴 overlay) from GET /api/v1/risk/heatmap and community
  * hazard markers from GET /api/v1/hazards, driven by [MapViewModel] (MVVM).
  *
- * TODO(Phase 2): add the voice-first "Ask AI" affordance backed by on-device Gemma
- *   (Gemma explains the backend's score + factors; it never predicts).
+ * Phase 2: the map hosts the voice-first "Ask AI" mic + "⚠ Why?" affordance backed by
+ *   on-device Gemma (see [ai.safepath.app.ui.map.MapViewModel]); Gemma explains the
+ *   backend's score + factors and speaks warnings — it never predicts. Location + mic
+ *   runtime permissions are requested from within [ai.safepath.app.ui.map.MapScreen].
  * TODO(Phase 3): "Report a hazard" flow and safer-route selection.
  */
 class MainActivity : ComponentActivity() {
