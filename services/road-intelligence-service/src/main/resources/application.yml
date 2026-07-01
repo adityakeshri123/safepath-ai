@@ -48,6 +48,16 @@ safepath:
     # rather than stalling /risk/score. Overridable via env.
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:1000}
     read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:2000}
+  # Backend -> Google Directions (candidate routes for /route/safe). The server key is
+  # OPTIONAL: when blank (the default in Docker), GoogleDirectionsClient synthesises
+  # deterministic fallback routes so /route/safe stays demoable with no key. Set the key
+  # via env GOOGLE_MAPS_SERVER_API_KEY (already injected by docker compose) to use Google.
+  google-directions:
+    api-key: ${GOOGLE_MAPS_SERVER_API_KEY:}
+    base-url: ${GOOGLE_DIRECTIONS_BASE_URL:https://maps.googleapis.com}
+    # Short timeouts so a slow/down Directions API degrades gracefully to fallback routes.
+    connect-timeout-ms: ${GOOGLE_DIRECTIONS_CONNECT_TIMEOUT_MS:1500}
+    read-timeout-ms: ${GOOGLE_DIRECTIONS_READ_TIMEOUT_MS:3000}
   # Seed CSVs (committed under db/seed/, mounted at /seed by docker compose) loaded
   # into empty tables on first run. See config/DataSeeder + 08-detailed-design §3, §5.
   seed:

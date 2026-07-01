@@ -23,7 +23,9 @@ import ai.safepath.app.ui.theme.SafePathAITheme
  *   on-device Gemma (see [ai.safepath.app.ui.map.MapViewModel]); Gemma explains the
  *   backend's score + factors and speaks warnings — it never predicts. Location + mic
  *   runtime permissions are requested from within [ai.safepath.app.ui.map.MapScreen].
- * TODO(Phase 3): "Report a hazard" flow and safer-route selection.
+ * Phase 3: long-press to set a destination → `POST /route/safe` → a "Fastest vs Safest"
+ *   comparison + the selected route drawn as a polyline (red high-risk sub-segments); a
+ *   "Report hazard" FAB → `POST /hazards` at the current location.
  */
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

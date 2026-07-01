@@ -146,6 +146,87 @@ data class HeatmapCell(
     val riskLevel: RiskLevel get() = RiskLevel.fromWire(riskLevelRaw)
 }
 
+// --- POST /api/v1/route/safe -------------------------------------------------
+
+/** Latitude/longitude pair used by the route request (contract's `{ lat, lng }` shape). */
+data class LatLngDto(
+    @SerializedName("lat") val lat: Double,
+    @SerializedName("lng") val lng: Double,
+)
+
+/**
+ * Routing preference from the shared vocabulary. The backend flags the recommended route
+ * based on this; the app only forwards the driver's choice — it does NO route scoring.
+ */
+enum class RoutePreference(val wire: String) {
+    FASTEST("fastest"),
+    SAFEST("safest"),
+    BALANCED("balanced"),
+}
+
+/**
+ * Request body for `POST /api/v1/route/safe`. Asks the backend for candidate routes
+ * (fastest + safest) with cumulative risk and a recommendation.
+ *
+ * @param preference wire value from [RoutePreference] (fastest | safest | balanced).
+ *   Defaults to "balanced" so the backend picks the recommendation.
+ */
+data class SafeRouteRequest(
+    @SerializedName("origin") val origin: LatLngDto,
+    @SerializedName("destination") val destination: LatLngDto,
+    @SerializedName("context") val context: ScoreContext? = null,
+    @SerializedName("preference") val preference: String = RoutePreference.BALANCED.wire,
+)
+
+/** Response of `POST /api/v1/route/safe`: candidate routes with per-route risk. */
+data class SafeRouteResponse(
+    @SerializedName("routes") val routes: List<RouteOption> = emptyList(),
+)
+
+/**
+ * One candidate route (e.g. "Fastest" or "Safest"). All numbers are display-only — the
+ * app never recomputes ETA/distance/risk; it renders exactly what the backend returns.
+ *
+ * @param polyline the full route as an encoded polyline (Google's algorithm). Decoded
+ *   on-device with `PolyUtil.decode` and drawn as a maps-compose `Polyline`.
+ * @param riskScore 0–10 cumulative risk aggregated along the route by the backend.
+ * @param riskSegments high-risk sub-segments (each its own encoded polyline) drawn red.
+ * @param recommendedRaw wire `recommended` flag; use [recommended] for a null-safe read.
+ */
+data class RouteOption(
+    @SerializedName("id") val id: String? = null,
+    @SerializedName("label") val label: String? = null,
+    @SerializedName("polyline") val polyline: String? = null,
+    @SerializedName("etaMinutes") val etaMinutes: Double = 0.0,
+    @SerializedName("distanceKm") val distanceKm: Double = 0.0,
+    @SerializedName("riskScore") val riskScore: Double = 0.0,
+    @SerializedName("riskLevel") val riskLevelRaw: String? = null,
+    @SerializedName("riskSegments") val riskSegments: List<RiskSegment> = emptyList(),
+    @SerializedName("recommended") val recommendedRaw: Boolean? = null,
+) {
+    val recommended: Boolean get() = recommendedRaw == true
+
+    /** Parsed overall risk level; falls back to bucketing [riskScore] if absent. */
+    val riskLevel: RiskLevel
+        get() = RiskLevel.fromWire(riskLevelRaw).takeIf { it != RiskLevel.UNKNOWN }
+            ?: when {
+                riskScore >= 6.5 -> RiskLevel.HIGH
+                riskScore >= 3.5 -> RiskLevel.MEDIUM
+                else -> RiskLevel.LOW
+            }
+}
+
+/**
+ * A high-risk sub-segment of a route: its own encoded [polyline] and a [riskLevel]. The app
+ * decodes and overlays these (red) on top of the base route line to highlight danger.
+ */
+data class RiskSegment(
+    @SerializedName("polyline") val polyline: String? = null,
+    @SerializedName("riskLevel") val riskLevelRaw: String? = null,
+) {
+    val riskLevel: RiskLevel get() = RiskLevel.fromWire(riskLevelRaw)
+}
+
 // --- GET /api/v1/hazards -----------------------------------------------------
 
 /** Response of `GET /api/v1/hazards?bbox=...&since=...`. */
@@ -165,5 +246,44 @@ data class Hazard(
     @SerializedName("lng") val lng: Double,
     @SerializedName("type") val type: String? = null,
     @SerializedName("votes") val votes: Int = 0,
+    @SerializedName("status") val status: String? = null,
+)
+
+// --- POST /api/v1/hazards (report) -------------------------------------------
+
+/**
+ * The fixed hazard-type vocabulary (doc 04 "Shared enums"). The report dialog offers
+ * exactly these; the backend validates against the same set. `label` is display-only.
+ */
+enum class HazardType(val wire: String, val label: String) {
+    WATERLOGGING("waterlogging", "Waterlogging"),
+    POTHOLE("pothole", "Pothole"),
+    ACCIDENT("accident", "Accident"),
+    CONSTRUCTION("construction", "Construction"),
+    POOR_VISIBILITY("poor_visibility", "Poor visibility"),
+    OTHER("other", "Other"),
+}
+
+/**
+ * Request body for `POST /api/v1/hazards`. The app submits a hazard at the driver's
+ * current location; the backend validates and merges it into nearby risk (Phase 1).
+ *
+ * @param type wire value from [HazardType] (fixed vocabulary).
+ * @param description optional free-text note.
+ * @param reportedAt ISO-8601 instant the report was created (client clock).
+ * @param clientId stable per-device id for offline-sync dedupe (contract's `clientId`).
+ */
+data class ReportHazardRequest(
+    @SerializedName("lat") val lat: Double,
+    @SerializedName("lng") val lng: Double,
+    @SerializedName("type") val type: String,
+    @SerializedName("description") val description: String? = null,
+    @SerializedName("reportedAt") val reportedAt: String? = null,
+    @SerializedName("clientId") val clientId: String? = null,
+)
+
+/** Response of `POST /api/v1/hazards`: the created hazard `{ id, status }`. */
+data class ReportHazardResponse(
+    @SerializedName("id") val id: String? = null,
     @SerializedName("status") val status: String? = null,
 )

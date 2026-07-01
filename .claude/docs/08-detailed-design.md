@@ -138,3 +138,7 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   absent; **voice** (TTS warnings + STT "Ask AI"); **proximity trigger** speaks before a
   high-risk cell (≤350m, debounced per H3 cell). Code-complete; run in Android Studio (push the
   Gemma .task bundle; mic permission).
+- **Phase 3 (routing & community)** — backend `/route/safe`: Google Directions (alternatives)
+  with a deterministic no-key fallback; per-route risk by sampling 8–15 points → one batched
+  `/predict`; high-risk sub-segments flagged. Android: Fastest-vs-Safest comparison + risk-colored
+  route polyline + report-hazard FAB (`POST /hazards`). Backend verified live in Docker.
