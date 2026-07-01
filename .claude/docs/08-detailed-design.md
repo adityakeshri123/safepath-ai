@@ -1,0 +1,131 @@
+# 08 · Detailed Design (living document)
+
+> **Living doc — update it after every phase.** Append a dated entry to the Design Log and
+> refresh the DB diagram / flows whenever the design changes. High-level architecture is in
+> [`02-architecture.md`](02-architecture.md); this is the detailed "how it actually works."
+
+## 1. The two brains + service split
+
+```
+Android / Dashboard ──HTTP──► backend (Spring Boot, owns state & orchestration)
+                                    │
+                     ┌──────────────┼─────────────────┐
+                     ▼              ▼                  ▼
+             ai-service (Python)  PostgreSQL      Google Maps APIs
+             XGBoost + SHAP       (durable store)  (directions/roads)
+             model-only, no DB
+```
+
+- **ai-service** = ML only. No DB. Loads a pretrained model and answers `/predict`.
+- **backend** = all business logic + **the only thing that touches Postgres**.
+- **Apps** talk only to the backend.
+
+## 2. Model lifecycle — trained at BUILD, inferred at RUNTIME
+
+This is the key thing to understand:
+
+```
+docker build (ai-service)
+   └─ pip install  →  RUN python -m training.train
+                         ├─ synthesize + curate data (deterministic, seed=42)
+                         ├─ train XGBoost  →  models/risk-xgb.ubj      (baked into image)
+                         ├─ SHAP + geo-holdout  →  models/metrics.json
+                         └─ precompute scores  →  models/precomputed_risk.parquet
+                                                  └─ export seed CSVs → db/seed/  (committed)
+runtime (ai-service container)
+   └─ startup: load models/risk-xgb.ubj once (singleton)
+   └─ POST /predict: featurize (lat,lng,context) → model.predict() → SHAP factors
+        • the model is NOT retrained per request
+        • per-request scores are NOT stored (computed → returned → discarded)
+```
+
+- **Model** = a build artifact (a file in the image). Regenerated **identically** on any
+  laptop (fixed seed) — so it's portable by reproducibility, not by being committed.
+- **Precomputed scores** = generated at build, and **exported to `db/seed/`** so they can be
+  loaded into Postgres (see §3).
+
+## 3. Data storage & portability
+
+**Postgres is the runtime source of truth** (backend owns it). What lives where:
+
+| Data | Storage | Persistence / portability |
+|------|---------|---------------------------|
+| Model (`risk-xgb.ubj`) | file in ai-service image | rebuilt identically (seed=42) |
+| Black spots / segments / precomputed risk | **Postgres**, seeded from `db/seed/*.csv` | seed CSVs **committed** → identical on every laptop |
+| Hazards (user-created) | **Postgres** `hazard` table | durable in the `pgdata` volume; survives restarts |
+| Real accident data | **Postgres** `accident` (empty now) | populated in **Phase 7** |
+
+- **`db/seed/`** — committed CSVs (deterministic synthetic + curated). Loaded into Postgres
+  on first run → the DB has identical data on every machine. This is the "backup in repo."
+- **`db/backup/`** — `make db-dump` writes a `pg_dump` here (committed) to carry a specific
+  laptop's *live* data (e.g. demo hazards) to another machine; `make db-restore` loads it.
+- **`pgdata`** named volume — persists Postgres across `docker compose stop/up`; only wiped
+  by `docker compose down -v`.
+
+**Generic structure now, real data later:** the schema is final and generic. Today it holds
+synthetic/curated rows; **Phase 7** repopulates the same tables with real gov/OSM/news data —
+no schema change, only the seed source.
+
+## 4. Database schema (ER)
+
+```
+ black_spot ─────────────┐ (danger anchor)
+   id (PK)               │
+   name, area, corridor  │        ┌──────────────── precomputed_risk
+   lat, lng              │        │ segment_id (FK)──┐ (PK: segment_id+time_bucket)
+   accident_count        │        │ time_bucket      │  risk_score, risk_level
+   fatal/grievous/minor  │        │ factors, h3      │  factors, h3
+   danger_weight         │        └──────────────────┘
+   cause, source         │                 ▲
+                         │                 │ (FK)
+ road_segment ◄──────────┘        ┌────────┘
+   id (PK)                        │
+   corridor, lat, lng             │
+   road_type, lanes, speed_limit  │
+   junction                       │
+   distance_to_nearest_blackspot ─┘
+   blackspot_weight
+
+ accident (Phase 7)                hazard (dynamic)
+   id (PK)                           id (PK, uuid)
+   black_spot_id (FK)                type, description
+   segment_id (FK)                   status, votes
+   severity, cause                   lat, lng
+   occurred_at, lat, lng             reported_at, client_id
+   source
+
+ (every table also has created_at / updated_at, auto-updated by trigger set_updated_at)
+```
+
+### Table purposes
+| Table | Purpose | Populated by |
+|-------|---------|--------------|
+| `black_spot` | Curated real hotspots — the danger anchors the model keys off | seed (curated) → Phase 7 real |
+| `road_segment` | The units we score (features per segment) | seed (synthetic) → Phase 7 OSM |
+| `precomputed_risk` | Base risk per segment × time-bucket — the heatmap source | seed (model output) → Phase 7 retrain |
+| `hazard` | Live community reports; merged into `/risk/score` within 150m | runtime (users) |
+| `accident` | Raw geotagged accident records | **Phase 7** (gov/news/iRAD) |
+
+## 5. Key data flows
+
+**Risk score** (live): `App → backend /risk/score → ai-service /predict (model) → backend
+merges active hazards from Postgres (≤150m: +2.0, active_hazard factor) → response`.
+
+**Heatmap**: `App/Dashboard → backend /risk/heatmap → reads precomputed_risk from Postgres`.
+
+**Hazard report**: `App → backend POST /hazards → INSERT into Postgres hazard → visible to
+all clients + affects nearby /risk/score`.
+
+**Seeding** (first run / fresh volume): `db/init.sql creates tables → db/seed/*.csv loaded
+into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
+
+## 6. Design Log (append after each phase)
+
+- **Phase 0** — Monorepo, docker-compose stack, frozen contract + mock (in-memory), PostGIS
+  schema skeleton. Data was canned/in-memory.
+- **Phase 1** — Real XGBoost model (trained at build; MAE 0.331 geo-holdout on
+  electronic_city), ai-service serving, backend wired to `/predict` + hazard merge.
+  **Persistence upgrade (this change):** move all data into Postgres (backend + JPA), commit
+  seed data under `db/seed/`, add `db/backup/` + `make db-dump/db-restore`. Generic schema;
+  synthetic seed now, real in Phase 7.
+- _(next phases append here)_

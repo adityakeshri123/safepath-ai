@@ -1,12 +1,20 @@
-# SafePath AI · Risk Service — Phase 0 (skeleton) dependencies.
-# Kept intentionally light so the Docker image builds fast for the demo.
+# SafePath AI · Risk Service dependencies.
+# Phase 1: real offline-trained XGBoost model + SHAP factor attribution.
+
+# --- API / serving ---
 fastapi==0.115.0
 uvicorn[standard]==0.30.6
 pydantic==2.9.2
 
-# ML deps (added in Phase 1): xgboost, shap, pandas, osmnx, h3
-# xgboost==2.1.1        # numeric risk predictor
-# shap==0.46.0          # per-prediction factor attribution
-# pandas==2.2.2         # feature engineering / training tables
-# osmnx==1.9.4          # OSM road-network extraction
-# h3==4.1.0             # hexagonal grid for the heatmap
+# --- ML: training (baked at Docker build) + inference ---
+xgboost==2.1.1        # numeric risk predictor (train + serve)
+shap==0.46.0          # per-prediction factor attribution
+scikit-learn==1.5.2   # metrics (MAE/RMSE) + train/test utilities
+pandas==2.2.2         # feature engineering / training tables / precompute
+numpy==1.26.4         # array math (pinned for xgboost/shap compatibility)
+h3==4.1.0             # hexagonal grid for the heatmap tiles
+pyarrow==17.0.0       # parquet I/O for precomputed_risk.parquet
+
+# OSM road-network extraction (osmnx) is intentionally NOT a dependency: the
+# demo corridors are fixed and segments are synthesized offline (training/synth.py),
+# so runtime and build stay network-free after pip install.

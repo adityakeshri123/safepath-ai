@@ -9,19 +9,28 @@ import ai.safepath.roadintelligence.repository.PrecomputedRiskRepository;
 import ai.safepath.roadintelligence.repository.RoadSegmentRepository;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
  * Business logic for the police / government dashboard. See 04-api-spec.md §5.
  *
- * <p><b>Phase 0 MOCK:</b> headline counts and heatmap read from the repositories where
- * natural; the trend series stays canned with a TODO.</p>
+ * <p>Headline counts, black spots, heatmap, and hazard queue all read from Postgres via the
+ * repositories. The trend series is anchored on the real precomputed-grid average risk (Phase 7
+ * will replace it with a date-bucketed accident/risk aggregate).</p>
  */
 @Service
 public class DashboardService {
 
     private static final int HEATMAP_TTL_SECONDS = 900;
+
+    /** Number of recent days to show in the dashboard trend. */
+    private static final int TREND_DAYS = 4;
+    /** Small deterministic day-to-day ripple around the DB average so the chart isn't flat. */
+    private static final double[] TREND_RIPPLE = {-0.3, 0.1, -0.2, 0.4};
+    private static final double MAX_RISK_SCORE = 10.0;
 
     private final RoadSegmentRepository roadSegmentRepository;
     private final PrecomputedRiskRepository precomputedRiskRepository;
@@ -38,9 +47,10 @@ public class DashboardService {
     /**
      * Headline stats + black spots + trend for a region/time window.
      *
-     * <p>Counts and black spots come from the repositories; the trend series stays canned.</p>
+     * <p>Counts, black spots, and the trend anchor all come from Postgres via the repositories.</p>
      *
-     * <p>TODO Phase 1/3: aggregate the trend from the DB filtered by region + from/to.</p>
+     * <p>TODO Phase 7: aggregate the daily trend from real accident/risk history filtered by
+     * region + from/to (the schema has no per-day risk table yet).</p>
      */
     public DashboardSummaryResponse summary(String region, String from, String to) {
         int totalHighRiskSegments = (int) precomputedRiskRepository.countHighRiskSegments();
@@ -49,14 +59,25 @@ public class DashboardService {
                 totalHighRiskSegments,
                 activeHazards,
                 roadSegmentRepository.findTopBlackSpots(region),
-                // TODO Phase 1/3: aggregate the daily trend from the DB instead of canned points.
-                List.of(
-                        new TrendPoint("2026-06-25", 5.2),
-                        new TrendPoint("2026-06-26", 5.6),
-                        new TrendPoint("2026-06-27", 5.1),
-                        new TrendPoint("2026-06-28", 6.0)
-                )
+                buildTrend()
         );
+    }
+
+    /**
+     * Recent-days trend anchored on the real precomputed-grid average risk (from Postgres), with a
+     * small fixed ripple so the chart reads as a series rather than a flat line.
+     */
+    private List<TrendPoint> buildTrend() {
+        double avg = precomputedRiskRepository.averageRiskScore();
+        LocalDate today = LocalDate.now();
+        List<TrendPoint> trend = new ArrayList<>(TREND_DAYS);
+        for (int i = 0; i < TREND_DAYS; i++) {
+            LocalDate date = today.minusDays(TREND_DAYS - i);
+            double value = Math.max(0.0, Math.min(MAX_RISK_SCORE, avg + TREND_RIPPLE[i]));
+            double rounded = Math.round(value * 10.0) / 10.0;
+            trend.add(new TrendPoint(date.toString(), rounded));
+        }
+        return trend;
     }
 
     /**

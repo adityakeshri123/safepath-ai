@@ -2,6 +2,10 @@
 
 **Goal:** route around danger and let drivers crowdsource live hazards.
 
+> **Status update:** the hazard **backend** (CRUD + merge-into-risk + Postgres persistence)
+> already landed in **Phase 1**. Phase 3 remaining = **safer-route** (backend `/route/safe`
+> + app route UI) and the **app-side hazard UX** (report button, show hazards on the map).
+
 ## Ordered tasks
 
 ### B · Platform — safer route `[backend-engineer]`
@@ -13,9 +17,9 @@
 3. [ ] "Fastest vs Safest" picker; show ETA, distance, and cumulative risk per route.
 4. [ ] Draw the chosen route with risky sub-segments highlighted.
 
-### B · Platform — hazards `[backend-engineer]`
-5. [ ] `POST /hazards`, `GET /hazards?bbox`, `POST /hazards/{id}/vote` (feature 7).
-6. [ ] Merge **active hazards** into the risk score in `/risk/score`.
+### B · Platform — hazards `[backend-engineer]` — ✅ DONE in Phase 1
+5. [x] `POST /hazards`, `GET /hazards?bbox`, `POST /hazards/{id}/vote` (feature 7). *(Phase 1; now Postgres-persisted.)*
+6. [x] Merge **active hazards** into `/risk/score` — within 150m: +2.0 score, `active_hazard` factor. *(Phase 1.)*
 
 ### A · App — hazard UX `[android-engineer + ui-ux-designer]`
 7. [ ] "Report hazard" button (type + optional note); one-tap while safe.

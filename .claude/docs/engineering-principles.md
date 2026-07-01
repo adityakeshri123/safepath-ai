@@ -94,7 +94,8 @@ Minimal quality gate — always, on every branch:
    Tests are minimal early on — run what's there; don't block on absent tests, but the build
    MUST succeed. If a toolchain isn't installed, say so in the PR rather than skip silently.
 3. **Contract in sync** — if you touched any API, complete the `/update-api-contract` checklist.
-4. **Update the plan** — tick the phase checkboxes / adjust docs.
+4. **Update the plan + design doc** — tick the phase checkboxes, and append a dated entry to
+   the Design Log (and refresh the DB diagram / flows) in `08-detailed-design.md`.
 5. **Push + PR** — push the `feature/<phase>` branch; open a PR whose description says
    *what changed, why, and how you verified it* (tests/build run + results), linking the phase.
 

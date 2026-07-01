@@ -1,0 +1,16 @@
+id,name,area,corridor,lat,lng,accident_count,fatal,grievous,minor,danger_weight,cause,source
+bs_silk_board_orr_00,Silk Board Junction,Silk Board Junction,silk_board_orr,12.9172,77.6238,142,18,64,60,0.948805,congestion_merge,curated
+bs_marathahalli_01,Marathahalli Bridge,Marathahalli Bridge,marathahalli,12.956,77.701,118,15,52,51,0.784983,overspeeding,curated
+bs_bellandur_orr_02,Kadubeesanahalli ORR,Kadubeesanahalli ORR,bellandur_orr,12.926,77.6762,104,14,47,43,0.706485,heavy_truck_traffic,curated
+bs_bellandur_orr_03,Bellandur Ecospace ORR,Bellandur Ecospace ORR,bellandur_orr,12.935,77.697,97,12,44,41,0.645051,lane_merge,curated
+bs_electronic_city_04,Electronic City Hosur Rd,Electronic City Hosur Rd,electronic_city,12.8452,77.6602,131,21,58,52,0.931741,overspeeding,curated
+bs_electronic_city_05,Electronic City Elevated Expwy,Electronic City Elevated Expwy,electronic_city,12.839,77.677,88,16,38,34,0.648464,high_speed_zone,curated
+bs_hsr_layout_06,HSR Layout Agara Junction,HSR Layout Agara Junction,hsr_layout,12.9121,77.6446,73,7,33,33,0.457338,junction_conflict,curated
+bs_hsr_layout_07,HSR 27th Main Junction,HSR 27th Main Junction,hsr_layout,12.9081,77.6476,55,4,24,27,0.324232,pedestrian,curated
+bs_koramangala_08,Koramangala Sony World Jn,Koramangala Sony World Jn,koramangala,12.9352,77.6245,68,6,30,32,0.416382,junction_conflict,curated
+bs_koramangala_09,Koramangala 80ft Road,Koramangala 80ft Road,koramangala,12.9279,77.6271,49,3,21,25,0.279863,narrow_road,curated
+bs_sarjapur_road_10,Sarjapur Rd Junction,Sarjapur Rd Junction,sarjapur_road,12.901,77.6874,84,11,37,36,0.56314,congestion_merge,curated
+bs_sarjapur_road_11,Sarjapur Rd Iblur Jn,Sarjapur Rd Iblur Jn,sarjapur_road,12.9245,77.682,79,9,35,35,0.511945,lane_merge,curated
+bs_kr_puram_orr_12,KR Puram Tin Factory,KR Puram Tin Factory,kr_puram_orr,12.9942,77.696,126,17,56,53,0.853242,heavy_truck_traffic,curated
+bs_hebbal_orr_13,Hebbal Flyover Junction,Hebbal Flyover Junction,hebbal_orr,13.0358,77.597,109,14,49,46,0.730375,high_speed_zone,curated
+bs_kr_puram_orr_14,KR Puram Hanging Bridge,KR Puram Hanging Bridge,kr_puram_orr,12.9986,77.7075,71,8,31,32,0.457338,congestion_merge,curated

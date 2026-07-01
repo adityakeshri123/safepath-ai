@@ -39,8 +39,14 @@ services:
     environment:
       SERVER_PORT: 8080
       AI_SERVICE_URL: http://ai-service:8000
-      DATABASE_URL: ${DATABASE_URL:-postgresql://safepath:safepath@postgres:5432/safepath}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-safepath}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-safepath}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-safepath}
+      SEED_DIR: /seed
       GOOGLE_MAPS_SERVER_API_KEY: ${GOOGLE_MAPS_SERVER_API_KEY:-}
+    volumes:
+      # committed seed CSVs, loaded into Postgres on first run
+      - ./db/seed:/seed:ro
     ports:
       - "${BACKEND_PORT:-8080}:8080"
     depends_on:

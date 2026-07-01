@@ -1,0 +1,36 @@
+# SafePath AI — curated Bengaluru accident black spots (the real signal).
+#
+# CURATED / ILLUSTRATIVE DATA. Coordinates, accident_count and severity mix are
+# hand-compiled approximations for well-known Bengaluru accident hotspots, drawn
+# from Bengaluru Traffic Police black-spot lists, MoRTH national black-spot data,
+# data.gov.in and news reports (TOI / Deccan Herald / The Hindu). They are
+# accurate enough to anchor the model on genuinely recognizable danger zones but
+# should NOT be treated as an official accident register. This file is the
+# committed ground-truth signal; everything else (synthetic segments, context)
+# generalizes from it. See .claude/docs/03-data-and-model.md.
+#
+# Columns:
+#   lat,lng            approx location of the black spot (decimal degrees)
+#   area               human-readable area name
+#   corridor           which demo corridor bounding box it belongs to
+#   accident_count     approx annual accident count near the spot (illustrative)
+#   fatal,serious,minor severity mix counts (sum ~= accident_count; illustrative)
+#   cause              dominant contributing cause
+#   time_of_day        when incidents peak (morning/evening/night/allday)
+#   source             provenance tag
+lat,lng,area,corridor,accident_count,fatal,serious,minor,cause,time_of_day,source
+12.9172,77.6238,Silk Board Junction,silk_board_orr,142,18,64,60,congestion_merge,evening,btp_blackspot
+12.9560,77.7010,Marathahalli Bridge,marathahalli,118,15,52,51,overspeeding,night,btp_blackspot
+12.9260,77.6762,Kadubeesanahalli ORR,bellandur_orr,104,14,47,43,heavy_truck_traffic,evening,morth_blackspot
+12.9350,77.6970,Bellandur Ecospace ORR,bellandur_orr,97,12,44,41,lane_merge,evening,btp_blackspot
+12.8452,77.6602,Electronic City Hosur Rd,electronic_city,131,21,58,52,overspeeding,night,morth_blackspot
+12.8390,77.6770,Electronic City Elevated Expwy,electronic_city,88,16,38,34,high_speed_zone,night,news_report
+12.9121,77.6446,HSR Layout Agara Junction,hsr_layout,73,7,33,33,junction_conflict,evening,btp_blackspot
+12.9081,77.6476,HSR 27th Main Junction,hsr_layout,55,4,24,27,pedestrian,evening,news_report
+12.9352,77.6245,Koramangala Sony World Jn,koramangala,68,6,30,32,junction_conflict,evening,btp_blackspot
+12.9279,77.6271,Koramangala 80ft Road,koramangala,49,3,21,25,narrow_road,allday,news_report
+12.9010,77.6874,Sarjapur Rd Junction,sarjapur_road,84,11,37,36,congestion_merge,evening,btp_blackspot
+12.9245,77.6820,Sarjapur Rd Iblur Jn,sarjapur_road,79,9,35,35,lane_merge,evening,morth_blackspot
+12.9942,77.6960,KR Puram Tin Factory,kr_puram_orr,126,17,56,53,heavy_truck_traffic,morning,btp_blackspot
+13.0358,77.5970,Hebbal Flyover Junction,hebbal_orr,109,14,49,46,high_speed_zone,night,morth_blackspot
+12.9986,77.7075,KR Puram Hanging Bridge,kr_puram_orr,71,8,31,32,congestion_merge,morning,news_report

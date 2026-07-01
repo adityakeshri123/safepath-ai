@@ -8,9 +8,8 @@ import java.util.List;
  * Data-access contract for precomputed risk tiles (the heatmap grid). See 04-api-spec.md
  * §2, §5.
  *
- * <p>Phase 0: backed by an in-memory store ({@link InMemoryPrecomputedRiskRepository})
- * returning the same canned tiles as before. Later phases replace it with precomputed H3
- * tiles served from Postgres/PostGIS + cache.</p>
+ * <p>Backed by Postgres via {@code JpaPrecomputedRiskRepository} (Spring Data JPA over the
+ * {@code precomputed_risk} table), collapsing the segment × time-bucket grid to one cell per H3.</p>
  */
 public interface PrecomputedRiskRepository {
 
@@ -31,4 +30,10 @@ public interface PrecomputedRiskRepository {
 
     /** Number of tiles currently classified as high risk (for dashboard counts). */
     long countHighRiskSegments();
+
+    /**
+     * Mean base risk across the precomputed grid (0–10), used as the dashboard trend anchor.
+     * Returns 0.0 when there is no precomputed data.
+     */
+    double averageRiskScore();
 }

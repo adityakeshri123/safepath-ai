@@ -2,7 +2,7 @@
 .DEFAULT_GOAL := help
 COMPOSE := docker compose
 
-.PHONY: help setup up down restart logs ps build ai backend dashboard db train
+.PHONY: help setup up down restart logs ps build ai backend dashboard db train seed db-dump db-restore
 
 help: ## Show available targets
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -42,3 +42,12 @@ db: ## Start only postgres (for local single-service dev)
 
 train: ## Re-train the risk model inside the ai-service container
 	$(COMPOSE) run --rm ai-service python -m training.train
+
+seed: ## Regenerate committed seed CSVs (db/seed) from the ai-service pipeline
+	$(COMPOSE) run --rm -v "$(PWD)/db/seed:/export" ai-service python -m training.export_seed --out /export
+
+db-dump: ## Snapshot the running postgres -> db/backup/safepath.dump (commit to share)
+	$(COMPOSE) exec -T postgres pg_dump -U safepath -Fc safepath > db/backup/safepath.dump
+
+db-restore: ## Restore db/backup/safepath.dump into the running postgres
+	$(COMPOSE) exec -T postgres pg_restore -U safepath -d safepath --clean --if-exists < db/backup/safepath.dump
