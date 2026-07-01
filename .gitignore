@@ -1,0 +1,63 @@
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+
+# ---- tooling artifacts ----
+.playwright-mcp/
+
+# ---- Node / React (apps/dashboard) ----
+node_modules/
+dist/
+.vite/
+npm-debug.log*
+yarn-error.log*
+*.local
+
+# ---- Python (services/ai-service) ----
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.ipynb_checkpoints/
+
+# large ML data / on-device model bundles (keep small XGBoost artifacts like *.ubj)
+services/ai-service/data/raw/
+*.task
+*.tflite
+*.litertlm
+*.gguf
+*.bin
+
+# ---- Java / Spring / Maven (services/road-intelligence-service) ----
+target/
+*.class
+!.mvn/wrapper/maven-wrapper.jar
+
+# ---- Android (apps/android) ----
+*.iml
+.gradle/
+build/
+local.properties
+*.apk
+*.keystore
+*.jks
+
+# ---- Flutter (apps/android if Flutter) ----
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+**/generated_plugin_registrant.dart
+
+# ---- env / secrets ----
+.env
+.env.*
+!.env.example
+*.pem
+service-account*.json
+google-maps-api-key*
