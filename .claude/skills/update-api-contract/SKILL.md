@@ -13,8 +13,9 @@ change. A code-only change that skips the docs/OpenAPI/Postman is incomplete.
    `.claude/docs/07-risk-engine.md` (ai-service internal API).
 2. **OpenAPI** — update `services/road-intelligence-service/openapi.yaml` to match.
 3. **Backend** — update `dto/` records, `controller/` + `service/`, and `domain/` enums.
-4. **Postman** — update the `postman/` collections (correct folder-per-controller, request
-   method/URL/headers/body/example). If pushed to a Postman workspace, sync it there too.
+4. **Postman** — update the collections in the **Postman workspace** (the source of truth;
+   not stored in the repo): correct folder-per-controller, request method/URL/headers/body/
+   example, via the Postman app or MCP.
 5. **Consumers** — update the dashboard `apps/dashboard/src/api/client.ts` + `types.ts`, and
    the Android typed API client (Phase 1+).
 6. **Shared enums** — riskLevel (low|medium|high), factor codes, hazard type: keep IDENTICAL

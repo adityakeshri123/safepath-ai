@@ -8,6 +8,8 @@ Thumbs.db
 # ---- tooling artifacts ----
 .playwright-mcp/
 .postman/
+# API collections live in the Postman workspace (source of truth), not the repo.
+postman/
 
 # ---- Node / React (apps/dashboard) ----
 node_modules/

@@ -69,7 +69,8 @@ SAME change. When you add/change/remove an endpoint, request/response field, or 
 1. `.claude/docs/04-api-spec.md` (public API) and/or `07-risk-engine.md` (ai-service).
 2. `services/road-intelligence-service/openapi.yaml`.
 3. Backend `dto/` records, `controller/` + `service/`, `domain/` enums.
-4. **Postman collections** under `postman/` (folder per controller, request per endpoint).
+4. **Postman workspace collections** (the source of truth) — folder per controller; update
+   via the Postman app or MCP (collections are NOT kept in the repo).
 5. Consumers: dashboard `src/api/client.ts` + `types.ts`; the Android typed client (Phase 1+).
 6. Shared enums (riskLevel, factor codes, hazard type) stay IDENTICAL everywhere
    (Java `domain/`, Python `schemas.py`, TS `types.ts`, OpenAPI, docs).

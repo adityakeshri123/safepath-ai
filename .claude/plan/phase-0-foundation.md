@@ -25,8 +25,8 @@ and end-to-end flow tests (see the Phase 0 PR).
    - [x] OpenAPI file (`services/road-intelligence-service/openapi.yaml`).
    - [x] Shared enums once: `riskLevel`, factor codes, `hazard type` (`domain/`).
    - [x] ai-service internal API documented (`docs/07-risk-engine.md`).
-   - [x] Postman collections under `postman/` (per service, folder per controller) + env;
-         also pushed to the "SafePath AI" Postman workspace.
+   - [x] Postman collections (per service, folder per controller) + env in the **Postman
+         workspace** (source of truth; not stored in the repo).
 
 4. **API mock** `[backend-engineer / frontend-engineer]`
    - [x] Stub Spring controllers return contract-accurate canned JSON for `/risk/score`,
