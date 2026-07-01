@@ -133,3 +133,8 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   (maps-compose 6.1.2, Uber h3 4.1.3, Retrofit 2.11). Code-complete; built/run in Android
   Studio (needs `MAPS_API_KEY` + backend running).
 - _(next phases append here)_
+- **Phase 2 (AI experience)** — Android: on-device **Gemma** (MediaPipe `tasks-genai` 0.10.24)
+  explains risk from `/risk/score` factors, with a template fallback when the model bundle is
+  absent; **voice** (TTS warnings + STT "Ask AI"); **proximity trigger** speaks before a
+  high-risk cell (≤350m, debounced per H3 cell). Code-complete; run in Android Studio (push the
+  Gemma .task bundle; mic permission).
