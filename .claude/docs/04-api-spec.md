@@ -3,8 +3,8 @@
 Base path: **`/api/v1`**. JSON over HTTPS. This contract is the **shared boundary** —
 Android, dashboard, and backend all agree on it. Freeze it early so tracks unblock.
 
-Auth for the hackathon: a simple API key header (`X-API-Key`) or skip; note it as
-"JWT in production."
+Auth: **none for the hackathon** — endpoints are open (no API key). Add an API gateway /
+JWT before any real deployment.
 
 ---
 

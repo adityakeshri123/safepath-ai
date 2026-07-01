@@ -1,0 +1,63 @@
+name: safepath-ai
+
+# Full local stack: postgres(PostGIS) + ai-service + backend + dashboard.
+# Config comes from .env (see .env.example). Run: `docker compose up --build`.
+# The Android app runs separately from Android Studio.
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-safepath}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-safepath}
+      POSTGRES_DB: ${POSTGRES_DB:-safepath}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/10-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-safepath} -d ${POSTGRES_DB:-safepath}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  ai-service:
+    build: ./services/ai-service
+    environment:
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    ports:
+      - "${AI_SERVICE_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0) if urllib.request.urlopen('http://localhost:8000/health').status==200 else sys.exit(1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build: ./services/road-intelligence-service
+    environment:
+      SERVER_PORT: 8080
+      AI_SERVICE_URL: http://ai-service:8000
+      DATABASE_URL: ${DATABASE_URL:-postgresql://safepath:safepath@postgres:5432/safepath}
+      GOOGLE_MAPS_SERVER_API_KEY: ${GOOGLE_MAPS_SERVER_API_KEY:-}
+    ports:
+      - "${BACKEND_PORT:-8080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ai-service:
+        condition: service_healthy
+
+  dashboard:
+    build: ./apps/dashboard
+    environment:
+      # Browser runs on the host, so it reaches the backend via localhost.
+      VITE_API_BASE_URL: http://localhost:${BACKEND_PORT:-8080}/api/v1
+    ports:
+      - "${DASHBOARD_PORT:-5173}:5173"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

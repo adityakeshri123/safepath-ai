@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="black">#FF000000</color>
+    <color name="white">#FFFFFFFF</color>
+
+    <!-- Launcher icon background. -->
+    <color name="ic_launcher_background">#2E7D32</color>
+
+    <!-- Risk tokens (kept in sync with ui/theme/Color.kt). -->
+    <color name="risk_green">#2E7D32</color>
+    <color name="risk_amber">#F9A825</color>
+    <color name="risk_red">#C62828</color>
+</resources>

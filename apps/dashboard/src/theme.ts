@@ -1,0 +1,38 @@
+// Risk color tokens — the single source of truth for risk semantics in the UI.
+// 🟢 low / 🟡 medium / 🔴 high. NEVER color-only: always pair with a text label.
+
+import type { RiskLevel } from './types';
+
+export const riskColors: Record<RiskLevel, string> = {
+  low: '#2e7d32', // green
+  medium: '#f9a825', // amber
+  high: '#c62828', // red
+};
+
+/** Human-readable label for a risk level (accessible pairing for color). */
+export const riskLabels: Record<RiskLevel, string> = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+};
+
+/** Returns the hex color for a given risk level. */
+export function riskColor(level: RiskLevel): string {
+  return riskColors[level];
+}
+
+/** Returns the display label for a given risk level. */
+export function riskLabel(level: RiskLevel): string {
+  return riskLabels[level];
+}
+
+/**
+ * Maps a 0–10 risk score to a risk level using the same thresholds the
+ * backend uses conceptually. Handy for coloring scores when only a number
+ * is available.
+ */
+export function scoreToRiskLevel(score: number): RiskLevel {
+  if (score >= 7) return 'high';
+  if (score >= 4) return 'medium';
+  return 'low';
+}

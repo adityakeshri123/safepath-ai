@@ -1,0 +1,125 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    // Kotlin 2.0 Compose Compiler Gradle plugin (replaces the old
+    // composeOptions { kotlinCompilerExtensionVersion } block).
+    id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// --- Read secrets from local.properties (NOT committed to git) --------------
+// Create apps/android/local.properties with a line like:
+//     MAPS_API_KEY=YOUR_GOOGLE_MAPS_KEY
+// The value is exposed to the manifest (Phase 1 Maps meta-data) and to
+// BuildConfig. A safe empty default keeps the Phase 0 skeleton building even
+// when no key is present.
+val localProperties = Properties().apply {
+    val localPropertiesFile = rootProject.file("local.properties")
+    if (localPropertiesFile.exists()) {
+        localPropertiesFile.inputStream().use { load(it) }
+    }
+}
+val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "")
+
+android {
+    namespace = "ai.safepath.app"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "ai.safepath.app"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = 1
+        versionName = "0.1.0"
+
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Injected into AndroidManifest.xml as ${MAPS_API_KEY} (Phase 1 Maps meta-data).
+        manifestPlaceholders["MAPS_API_KEY"] = mapsApiKey
+
+        // Also exposed to Kotlin as BuildConfig.MAPS_API_KEY.
+        buildConfigField("String", "MAPS_API_KEY", "\"$mapsApiKey\"")
+
+        // Backend base URL. Android emulator reaches the host machine at 10.0.2.2.
+        // For a physical device on the same LAN, override with the host's LAN IP.
+        // TODO(Phase 1): move to build-type/flavor overrides (debug vs release/staging).
+        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/api/v1/\"")
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+dependencies {
+    // --- Core AndroidX + lifecycle ------------------------------------------
+    implementation("androidx.core:core-ktx:1.13.1")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
+    implementation("androidx.activity:activity-compose:1.9.2")
+
+    // --- Jetpack Compose (managed by BOM so all Compose artifacts align) ----
+    val composeBom = platform("androidx.compose:compose-bom:2024.09.03")
+    implementation(composeBom)
+    androidTestImplementation(composeBom)
+
+    implementation("androidx.compose.ui:ui")
+    implementation("androidx.compose.ui:ui-graphics")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation("androidx.compose.material3:material3")
+
+    // MVVM: ViewModel wired into Compose (used from Phase 1 onward).
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
+
+    // --- Phase 1 (Maps + risk overlay) — ENABLE when the map screen lands ---
+    // TODO(Phase 1): Google Maps SDK for Android + Maps Compose to embed the map
+    //   and draw the 🟢🟡🔴 risk overlay from GET /api/v1/risk/heatmap.
+    // implementation("com.google.android.gms:play-services-maps:19.0.0")
+    // implementation("com.google.maps.android:maps-compose:6.1.2")
+    //
+    // TODO(Phase 1): Networking to talk ONLY to Spring /api/v1 (never ai-service).
+    // implementation("com.squareup.retrofit2:retrofit:2.11.0")
+    // implementation("com.squareup.retrofit2:converter-moshi:2.11.0")
+    // implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    //
+    // TODO(Phase 1): Room for offline-first risk-tile / route cache + queued hazards.
+    // implementation("androidx.room:room-runtime:2.6.1")
+    // implementation("androidx.room:room-ktx:2.6.1")
+    // ksp("androidx.room:room-compiler:2.6.1")  // (add the KSP plugin as well)
+
+    // --- Phase 2 (on-device Gemma + voice) — ENABLE for the "why?" feature --
+    // TODO(Phase 2): MediaPipe LLM Inference to run Gemma 3 1B on-device.
+    //   Gemma EXPLAINS the backend's score + factor codes; it never predicts.
+    // implementation("com.google.mediapipe:tasks-genai:0.10.24")
+    //
+    // Voice (TTS/STT) uses the platform android.speech.tts.TextToSpeech and
+    // android.speech.SpeechRecognizer APIs — no extra dependency needed.
+
+    // --- Test + tooling ------------------------------------------------------
+    testImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
+}

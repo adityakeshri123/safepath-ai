@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Talks only to Spring /api/v1 over HTTPS (HTTP allowed to 10.0.2.2 in debug). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!-- TODO(Phase 1): location permissions for showing the driver on the map. -->
+    <!-- <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" /> -->
+    <!-- <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" /> -->
+
+    <!-- TODO(Phase 1): microphone for hands-free "Ask AI" voice input (Phase 2 voice). -->
+    <!-- <uses-permission android:name="android.permission.RECORD_AUDIO" /> -->
+
+    <application
+        android:name=".SafePathApplication"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.SafePathAI"
+        android:usesCleartextTraffic="true"
+        tools:targetApi="26">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:theme="@style/Theme.SafePathAI">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- TODO(Phase 1): Google Maps SDK API key. The value comes from
+             MAPS_API_KEY in local.properties (injected via manifestPlaceholders).
+             Uncomment when the Maps dependency is enabled in app/build.gradle.kts. -->
+        <!--
+        <meta-data
+            android:name="com.google.android.geo.API_KEY"
+            android:value="${MAPS_API_KEY}" />
+        -->
+
+    </application>
+
+</manifest>
