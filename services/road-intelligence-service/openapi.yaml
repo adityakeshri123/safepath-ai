@@ -1,0 +1,530 @@
+openapi: 3.0.3
+info:
+  title: SafePath AI — Road Intelligence Service API
+  description: >
+    Public /api/v1 contract for SafePath AI. The shared boundary between Android,
+    the dashboard, and the backend. Frozen early per the contract-first principle.
+    Auth for the hackathon: a simple X-API-Key header (JWT in production).
+  version: 0.1.0
+servers:
+  - url: http://localhost:8080/api/v1
+    description: Local backend
+  - url: /api/v1
+    description: Relative base path
+
+tags:
+  - name: risk
+  - name: route
+  - name: hazards
+  - name: dashboard
+
+paths:
+  /risk/score:
+    post:
+      tags: [risk]
+      summary: Score one or more points/segments given live context
+      operationId: scoreRisk
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RiskScoreRequest'
+      responses:
+        '200':
+          description: Per-point risk scores + SHAP factors
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RiskScoreResponse'
+        '400':
+          description: Validation error
+
+  /risk/heatmap:
+    get:
+      tags: [risk]
+      summary: Risk grid for the current map viewport
+      operationId: getRiskHeatmap
+      parameters:
+        - name: bbox
+          in: query
+          required: false
+          description: "{minLng},{minLat},{maxLng},{maxLat}"
+          schema:
+            type: string
+        - name: time
+          in: query
+          required: false
+          description: ISO timestamp of the viewport
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Risk heatmap tile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeatmapResponse'
+
+  /route/safe:
+    post:
+      tags: [route]
+      summary: Candidate routes with cumulative risk and a recommendation
+      operationId: safeRoute
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SafeRouteRequest'
+      responses:
+        '200':
+          description: Candidate routes (e.g. Fastest + recommended Safest)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SafeRouteResponse'
+        '400':
+          description: Validation error
+
+  /hazards:
+    post:
+      tags: [hazards]
+      summary: Submit a hazard report
+      operationId: reportHazard
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HazardReportRequest'
+      responses:
+        '201':
+          description: Created hazard
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HazardCreatedResponse'
+        '400':
+          description: Validation error
+    get:
+      tags: [hazards]
+      summary: Active hazards in a viewport
+      operationId: listHazards
+      parameters:
+        - name: bbox
+          in: query
+          required: false
+          description: "{minLng},{minLat},{maxLng},{maxLat}"
+          schema:
+            type: string
+        - name: since
+          in: query
+          required: false
+          description: ISO timestamp for offline-sync delta
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Active hazards
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HazardListResponse'
+
+  /hazards/{id}/vote:
+    post:
+      tags: [hazards]
+      summary: Upvote/confirm a hazard (crowd validation)
+      operationId: voteHazard
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated vote tally
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HazardVoteResponse'
+
+  /dashboard/summary:
+    get:
+      tags: [dashboard]
+      summary: Headline stats, black spots and trend
+      operationId: dashboardSummary
+      parameters:
+        - name: region
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Dashboard summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummaryResponse'
+
+  /dashboard/heatmap:
+    get:
+      tags: [dashboard]
+      summary: Wide-area risk heatmap (same shape as risk heatmap)
+      operationId: dashboardHeatmap
+      parameters:
+        - name: region
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Risk heatmap tile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HeatmapResponse'
+
+  /dashboard/hazards:
+    get:
+      tags: [dashboard]
+      summary: Hazard queue for triage
+      operationId: dashboardHazards
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            default: active
+      responses:
+        '200':
+          description: Hazard queue
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HazardListResponse'
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+
+  schemas:
+    RiskLevel:
+      type: string
+      description: Shared risk-level vocabulary
+      enum: [low, medium, high]
+
+    FactorCode:
+      type: string
+      description: Fixed factor-code vocabulary (SHAP explainability)
+      enum:
+        - poor_lighting
+        - heavy_truck_traffic
+        - sharp_curve
+        - junction
+        - high_speed_zone
+        - rain
+        - low_visibility
+        - high_traffic
+        - accident_blackspot
+        - narrow_road
+        - active_hazard
+
+    HazardType:
+      type: string
+      description: Shared community-hazard type vocabulary
+      enum: [waterlogging, pothole, accident, construction, poor_visibility, other]
+
+    Point:
+      type: object
+      required: [lat, lng]
+      properties:
+        id:
+          type: string
+          nullable: true
+        lat:
+          type: number
+          format: double
+        lng:
+          type: number
+          format: double
+
+    RequestContext:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+        weather:
+          type: string
+          nullable: true
+          description: Optional; backend fills from weather API if absent
+        trafficDensity:
+          type: string
+          nullable: true
+
+    FactorDetail:
+      type: object
+      properties:
+        code:
+          $ref: '#/components/schemas/FactorCode'
+        weight:
+          type: number
+          format: double
+        label:
+          type: string
+
+    RiskScoreRequest:
+      type: object
+      required: [points]
+      properties:
+        points:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/Point'
+        context:
+          $ref: '#/components/schemas/RequestContext'
+
+    RiskResult:
+      type: object
+      properties:
+        id:
+          type: string
+        riskScore:
+          type: number
+          format: double
+          description: 0–10
+        riskLevel:
+          $ref: '#/components/schemas/RiskLevel'
+        factors:
+          type: array
+          description: Ordered top-N factor codes (from SHAP)
+          items:
+            $ref: '#/components/schemas/FactorCode'
+        factorDetail:
+          type: array
+          items:
+            $ref: '#/components/schemas/FactorDetail'
+
+    RiskScoreResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/RiskResult'
+
+    HeatmapCell:
+      type: object
+      properties:
+        h3:
+          type: string
+        riskScore:
+          type: number
+          format: double
+        riskLevel:
+          $ref: '#/components/schemas/RiskLevel'
+
+    HeatmapResponse:
+      type: object
+      properties:
+        cells:
+          type: array
+          items:
+            $ref: '#/components/schemas/HeatmapCell'
+        generatedAt:
+          type: string
+          format: date-time
+        ttlSeconds:
+          type: integer
+          description: How long the app may trust the cached tile offline
+
+    SafeRouteRequest:
+      type: object
+      required: [origin, destination]
+      properties:
+        origin:
+          $ref: '#/components/schemas/Point'
+        destination:
+          $ref: '#/components/schemas/Point'
+        context:
+          $ref: '#/components/schemas/RequestContext'
+        preference:
+          type: string
+          enum: [fastest, safest, balanced]
+
+    RiskSegment:
+      type: object
+      properties:
+        polyline:
+          type: string
+        riskLevel:
+          $ref: '#/components/schemas/RiskLevel'
+
+    RouteOption:
+      type: object
+      properties:
+        id:
+          type: string
+        label:
+          type: string
+        polyline:
+          type: string
+          description: Encoded polyline string
+        etaMinutes:
+          type: integer
+        distanceKm:
+          type: number
+          format: double
+        riskScore:
+          type: number
+          format: double
+        riskSegments:
+          type: array
+          nullable: true
+          items:
+            $ref: '#/components/schemas/RiskSegment'
+        recommended:
+          type: boolean
+          nullable: true
+
+    SafeRouteResponse:
+      type: object
+      properties:
+        routes:
+          type: array
+          items:
+            $ref: '#/components/schemas/RouteOption'
+
+    HazardReportRequest:
+      type: object
+      required: [lat, lng, type]
+      properties:
+        lat:
+          type: number
+          format: double
+        lng:
+          type: number
+          format: double
+        type:
+          $ref: '#/components/schemas/HazardType'
+        description:
+          type: string
+          nullable: true
+        reportedAt:
+          type: string
+          format: date-time
+          nullable: true
+        clientId:
+          type: string
+          nullable: true
+          description: Device UUID for offline sync dedupe
+
+    HazardCreatedResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        status:
+          type: string
+          example: active
+
+    Hazard:
+      type: object
+      properties:
+        id:
+          type: string
+        lat:
+          type: number
+          format: double
+        lng:
+          type: number
+          format: double
+        type:
+          $ref: '#/components/schemas/HazardType'
+        votes:
+          type: integer
+        status:
+          type: string
+          example: active
+
+    HazardListResponse:
+      type: object
+      properties:
+        hazards:
+          type: array
+          items:
+            $ref: '#/components/schemas/Hazard'
+
+    HazardVoteResponse:
+      type: object
+      properties:
+        id:
+          type: string
+        votes:
+          type: integer
+        status:
+          type: string
+          example: active
+
+    BlackSpot:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        riskScore:
+          type: number
+          format: double
+        accidents:
+          type: integer
+
+    TrendPoint:
+      type: object
+      properties:
+        date:
+          type: string
+          format: date
+        avgRisk:
+          type: number
+          format: double
+
+    DashboardSummaryResponse:
+      type: object
+      properties:
+        totalHighRiskSegments:
+          type: integer
+        activeHazards:
+          type: integer
+        topBlackSpots:
+          type: array
+          items:
+            $ref: '#/components/schemas/BlackSpot'
+        trend:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrendPoint'

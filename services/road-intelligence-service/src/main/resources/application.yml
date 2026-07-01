@@ -1,0 +1,27 @@
+# SafePath AI — road-intelligence-service configuration
+# All config is env-driven (see .env.example). Safe defaults for local dev.
+server:
+  port: 8080
+
+spring:
+  application:
+    name: road-intelligence-service
+  jackson:
+    default-property-inclusion: non_null
+
+# Actuator: expose health so `docker compose` / probes can check the service.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
+
+# SafePath-specific config.
+safepath:
+  # Backend -> ai-service (in-cluster). Bound to env AI_SERVICE_URL.
+  # Default uses localhost for bare-metal dev; docker compose sets http://ai-service:8000.
+  ai-service:
+    url: ${AI_SERVICE_URL:http://localhost:8000}
