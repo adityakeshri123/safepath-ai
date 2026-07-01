@@ -9,8 +9,13 @@ a 🟢🟡🔴 risk overlay on the map, and on-device Gemma that explains *why* 
 - **Phase 1 status (tasks 13–14):** live map screen — a Google Map centred on Bengaluru
   with the 🟢🟡🔴 **risk heatmap** (from `GET /api/v1/risk/heatmap`) and community
   **hazard markers** (`GET /api/v1/hazards`), driven by a `MapViewModel` (MVVM +
-  coroutines/Flow). Gemma, voice, hazard reporting, and routing remain stubbed with
-  clear Phase 2/3 TODOs.
+  coroutines/Flow).
+- **Phase 2 status (the "wow"):** on-device **Gemma 3 1B** (MediaPipe LLM Inference)
+  explains risk in plain language via a **"⚠ Why?"** bottom sheet + **spoken** warnings
+  (TextToSpeech), a **mic "Ask AI"** button (SpeechRecognizer), and a **proximity trigger**
+  that speaks a warning as the driver approaches a high-risk zone. Gemma explains only —
+  the score always comes from `POST /api/v1/risk/score`. See **Configuration §3–4** for the
+  model push and permissions. Hazard reporting and routing remain Phase 3 TODOs.
 
 ## Toolchain versions
 
@@ -96,6 +101,57 @@ key) but the overlay is empty and an error banner is shown.
 To override the base URL for a physical device, change the `API_BASE_URL`
 `buildConfigField` in `app/build.gradle.kts` to your host's LAN IP.
 
+### 3. On-device Gemma model (Phase 2 — the "Why?" / voice explanations)
+
+The app runs **Gemma 3 1B** on-device via **MediaPipe LLM Inference**
+(`com.google.mediapipe:tasks-genai:0.10.24`). Gemma **explains** the backend's risk score
+and factor codes in plain language and answers free-form "Ask AI" questions — it **never
+predicts** the score (that always comes from `POST /api/v1/risk/score`).
+
+The quantized model bundle (`.task`, ~500 MB–1 GB) is **not** shipped in the APK. Get it
+onto the device before the demo:
+
+1. Download the Gemma 3 1B MediaPipe `.task` bundle (e.g. `gemma-3-1b-it` int4/int8) from
+   the model source you have access to (Kaggle / Hugging Face "LiteRT / MediaPipe" build).
+   Any single-file MediaPipe LLM `.task` for Gemma works.
+2. Rename it to `gemma.task` and push it to the device with `adb`:
+
+   ```bash
+   # Quick dev location (default; readable by the app on most debug devices):
+   adb push gemma.task /data/local/tmp/gemma.task
+   ```
+
+   Or copy it into the app-private files dir (survives across runs, more robust than
+   `/data/local/tmp` on locked-down devices):
+
+   ```bash
+   adb push gemma.task /data/local/tmp/gemma.task
+   adb shell run-as ai.safepath.app cp /data/local/tmp/gemma.task files/gemma.task
+   ```
+
+   `GemmaExplainer` looks up **`filesDir/gemma.task`** first, then
+   **`/data/local/tmp/gemma.task`** (see `GemmaExplainer.defaultModelPaths`). The first
+   that exists wins; the chosen path is logged (tag `GemmaExplainer`).
+
+**Graceful fallback (demo-safe).** If no `.task` bundle is found — or MediaPipe fails to
+load it — the app does **not** break: `GemmaExplainer` returns a clean **template**
+sentence built from the same backend factors (e.g. *"High-risk road ahead due to poor
+lighting and heavy truck traffic. Slow down and stay alert."*), and the bottom sheet shows
+an "Offline template (Gemma model not loaded)" note. So the whole "Why?" + spoken-warning
+flow works even without the model — pushing the model just upgrades the phrasing to the
+real on-device LLM.
+
+### 4. Voice & location permissions (runtime)
+
+- **Microphone (`RECORD_AUDIO`)** — required only for **"Ask AI"** (the mic button). The
+  app requests it at runtime the first time you tap the mic; deny it and the rest of the
+  app still works (you just can't ask free-form voice questions). Spoken *warnings*
+  (TextToSpeech) need **no** permission.
+- **Location (`ACCESS_FINE/COARSE_LOCATION`)** — powers the driver-position marker and the
+  **proximity trigger** (spoken warning as you approach a high-risk zone). Requested at
+  runtime on first launch; without it the map still shows the risk overlay and the "Why?"
+  button falls back to scoring the map centre.
+
 ## Project layout
 
 ```
@@ -110,18 +166,24 @@ apps/android/
    ├─ build.gradle.kts          # com.android.application module
    ├─ proguard-rules.pro
    └─ src/main/
-      ├─ AndroidManifest.xml     # INTERNET + location perms, launcher Activity, Maps meta-data
+      ├─ AndroidManifest.xml     # INTERNET + location + RECORD_AUDIO perms, launcher, Maps meta-data
       ├─ java/ai/safepath/app/
       │  ├─ SafePathApplication.kt
       │  ├─ MainActivity.kt      # hosts MapScreen
       │  ├─ data/                # API layer (talks only to Spring /api/v1)
-      │  │  ├─ Models.kt         # HeatmapResponse/HeatmapCell, Hazard, RiskLevel enum
-      │  │  ├─ SafePathApi.kt    # Retrofit: getHeatmap(bbox,time), getHazards(bbox,since)
+      │  │  ├─ Models.kt         # Heatmap, Hazard, RiskLevel + Score request/response DTOs
+      │  │  ├─ SafePathApi.kt    # Retrofit: getHeatmap, getHazards, POST risk/score
       │  │  ├─ RetrofitClient.kt # BuildConfig.API_BASE_URL + OkHttp logging
-      │  │  └─ RiskRepository.kt # thin wrapper over the API
+      │  │  └─ RiskRepository.kt # thin wrapper over the API (adds score())
+      │  ├─ ai/                  # on-device AI
+      │  │  └─ GemmaExplainer.kt # MediaPipe LlmInference (Gemma 3 1B); template fallback
+      │  ├─ voice/               # hands-free voice
+      │  │  └─ VoiceController.kt# TextToSpeech (speak) + SpeechRecognizer (Ask AI)
+      │  ├─ location/            # driver position + proximity trigger
+      │  │  └─ LocationProvider.kt # FusedLocationProvider → Flow<LatLng>
       │  ├─ ui/map/              # MVVM map feature
-      │  │  ├─ MapViewModel.kt   # StateFlow<MapUiState>; loads viewport via coroutines
-      │  │  ├─ MapScreen.kt      # GoogleMap + risk circles + hazard markers + legend
+      │  │  ├─ MapViewModel.kt   # StateFlow<MapUiState>; viewport + score/explain/proximity/voice
+      │  │  ├─ MapScreen.kt      # map + risk circles + hazards + "⚠ Why?" + mic + bottom sheet
       │  │  └─ H3Decoder.kt      # decode H3 cell → lat/lng center (Uber H3)
       │  └─ ui/theme/            # Color.kt (risk tokens), Theme.kt, Type.kt
       └─ res/                    # strings, colors, themes, adaptive launcher icon
@@ -146,15 +208,27 @@ apps/android/
       position. Consider true H3 hexagon polygons (`cellToBoundary`) instead of circles.
 
 ### Phase 2 — On-device Gemma + voice
-- [ ] Integrate **MediaPipe LLM Inference** to run **Gemma 3 1B** on-device
-      (dependency line commented in `app/build.gradle.kts`). Pre-download/bundle the
-      quantized model for demos.
-- [ ] **Gemma explains, never predicts:** feed it the backend's `riskScore` +
-      `factors` (fixed factor-code vocabulary) to produce natural-language warnings and
-      answer "why?" / free-form driver questions — fully offline.
-- [ ] Cache the demo segment's explanation as an offline fallback.
-- [ ] **Voice-first UX:** `TextToSpeech` (spoken warnings) + `SpeechRecognizer`
-      (hands-free "Ask AI"). Add `RECORD_AUDIO` permission (commented in manifest).
-- [ ] **Proximity trigger:** warn *before* the driver reaches a high-risk segment,
-      spoken via TTS. This is the demo "wow": map turns red + Gemma speaks on approach.
+- [x] Integrate **MediaPipe LLM Inference** (`tasks-genai:0.10.24`) to run **Gemma 3 1B**
+      on-device (`ai/GemmaExplainer.kt`). Model bundle pushed via `adb` (see Configuration §3).
+- [x] **Gemma explains, never predicts:** `GemmaExplainer.explain()` / `.ask()` turn the
+      backend's `riskScore` + `factors` (fixed vocabulary) into natural-language warnings
+      and free-form answers — fully offline. The score always comes from `/risk/score`.
+- [x] **Graceful fallback:** if the `.task` bundle is absent/fails to load, a template
+      sentence built from the same factors is used, so the demo works without the model.
+- [x] **Voice-first UX:** `voice/VoiceController.kt` — `TextToSpeech` (spoken warnings) +
+      `SpeechRecognizer` (hands-free "Ask AI"). `RECORD_AUDIO` declared + runtime-requested.
+- [x] **Proximity trigger:** `LocationProvider` (Fused Location) → `MapViewModel` scores the
+      nearest high-risk cell as the driver approaches (~350 m) and speaks a Gemma warning
+      **once per zone**. This is the demo "wow": map turns red + Gemma speaks on approach.
+- [ ] TODO: cache the specific demo segment's explanation for a fully deterministic run;
+      switch cell circles to true H3 hexagons.
+
+#### How the Phase 2 flow works
+- **Tap a red cell / "⚠ Why?":** `MapViewModel.explainPoint()` calls `POST /risk/score` for
+  that point, feeds the returned factors to `GemmaExplainer.explain()`, then shows the
+  result in a bottom sheet **and** speaks it via TTS.
+- **Mic ("Ask AI"):** `SpeechRecognizer` → `GemmaExplainer.ask(question, riskContext)` →
+  answer shown + spoken. Grounded only in the current risk context; needs mic permission.
+- **Proximity:** on each location update, the nearest un-warned HIGH cell within ~350 m is
+  scored and its Gemma warning is spoken once (debounced by H3 cell id).
 ```

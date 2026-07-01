@@ -5,13 +5,22 @@
     <!-- Talks only to Spring /api/v1 over HTTPS (HTTP allowed to 10.0.2.2 in debug). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- Location: show the driver's position on the map. Runtime request is wired up
-         with the position marker in a later Phase 1 task; the permission is declared now. -->
+    <!-- Location: driver-position marker + proximity trigger (Phase 2). Requested at
+         runtime from MapScreen; drives the Fused Location updates in LocationProvider. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
-    <!-- TODO(Phase 2): microphone for hands-free "Ask AI" voice input (voice UX). -->
-    <!-- <uses-permission android:name="android.permission.RECORD_AUDIO" /> -->
+    <!-- Microphone for hands-free "Ask AI" voice input (Phase 2 voice UX).
+         Runtime-requested from MapScreen; only needed when the user taps the mic. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+    <!-- Android 11+ package visibility: allow resolving the on-device speech-recognition
+         service so SpeechRecognizer.isRecognitionAvailable() works and "Ask AI" can bind. -->
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+    </queries>
 
     <application
         android:name=".SafePathApplication"

@@ -87,6 +87,8 @@ dependencies {
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
+    // Extended Material icons (mic, warning) for the Phase 2 voice/"Why?" affordances.
+    implementation("androidx.compose.material:material-icons-extended")
 
     // MVVM: ViewModel wired into Compose (used from Phase 1 onward).
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.6")
@@ -115,6 +117,11 @@ dependencies {
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
+    // --- Location: driver-position marker + proximity trigger (Phase 2) ------
+    // Fused Location Provider gives smooth, battery-friendly location updates used to
+    // fire the spoken proximity warning as the driver approaches a high-risk cell.
+    implementation("com.google.android.gms:play-services-location:21.3.0")
+
     // --- Phase 1 (offline cache) — ENABLE for offline-first risk tiles -------
     // TODO(Phase 1): Room for offline-first risk-tile / route cache + queued hazards
     //   (respect heatmap `ttlSeconds`). Also wire location permissions + the driver's
@@ -123,10 +130,12 @@ dependencies {
     // implementation("androidx.room:room-ktx:2.6.1")
     // ksp("androidx.room:room-compiler:2.6.1")  // (add the KSP plugin as well)
 
-    // --- Phase 2 (on-device Gemma + voice) — ENABLE for the "why?" feature --
-    // TODO(Phase 2): MediaPipe LLM Inference to run Gemma 3 1B on-device.
-    //   Gemma EXPLAINS the backend's score + factor codes; it never predicts.
-    // implementation("com.google.mediapipe:tasks-genai:0.10.24")
+    // --- Phase 2 (on-device Gemma + voice) — ENABLED for the "why?" feature --
+    // MediaPipe LLM Inference to run Gemma 3 1B on-device. Gemma EXPLAINS the
+    // backend's score + factor codes; it never predicts. See ai/GemmaExplainer.kt.
+    // The quantized `.task` bundle is NOT shipped in the APK (too large) — push it to
+    // the device (see README). GemmaExplainer falls back to a template if it's absent.
+    implementation("com.google.mediapipe:tasks-genai:0.10.24")
     //
     // Voice (TTS/STT) uses the platform android.speech.tts.TextToSpeech and
     // android.speech.SpeechRecognizer APIs — no extra dependency needed.

@@ -26,14 +26,21 @@ object H3Decoder {
 
     /**
      * Centre of the H3 cell, or `null` if the index is invalid / H3 failed to load.
-     * Bad cells are skipped rather than crashing the map.
+     * Bad cells are skipped rather than crashing the map. Successful decodes are memoised
+     * (ConcurrentHashMap can't hold nulls, so only hits are cached) since the proximity
+     * trigger decodes the same cells repeatedly on every location update.
      */
     fun cellCenter(h3Index: String): LatLng? {
+        centerCache[h3Index]?.let { return it }
         val core = h3 ?: return null
         return runCatching {
             val center = core.cellToLatLng(h3Index) // degrees
             LatLng(center.lat, center.lng)
         }.onFailure { Log.w(TAG, "Could not decode H3 cell '$h3Index'", it) }
             .getOrNull()
+            ?.also { centerCache[h3Index] = it }
     }
+
+    // Small memo cache — the same viewport cells are decoded on every location tick.
+    private val centerCache = java.util.concurrent.ConcurrentHashMap<String, LatLng>()
 }
