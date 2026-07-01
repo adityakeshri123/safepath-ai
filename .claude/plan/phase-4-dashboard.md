@@ -4,9 +4,9 @@
 
 ## Ordered tasks
 
-### B · Platform — dashboard API `[backend-engineer]`
-1. [ ] `GET /dashboard/summary` (high-risk count, active hazards, top black spots, trend).
-2. [ ] `GET /dashboard/heatmap` (wider area) and `GET /dashboard/hazards?status=active`.
+### B · Platform — dashboard API `[backend-engineer]` — ✅ DONE (Phase 0 mock → Phase 1 Postgres-backed)
+1. [x] `GET /dashboard/summary` (high-risk count, active hazards, top black spots, trend). *(reads from Postgres.)*
+2. [x] `GET /dashboard/heatmap` + `GET /dashboard/hazards?status=active`. *(reads from Postgres.)*
 
 ### C · Web — dashboard UI `[frontend-engineer + ui-ux-designer]`
 3. [ ] Typed API client aligned to the contract; build against the mock first.
@@ -16,8 +16,8 @@
 7. [ ] **Hazard triage queue** — list active reports; mark reviewed/resolved.
 
 ## Dependencies
-Phase 1 (risk + heatmap). Ideally Phase 3 (hazards) for the triage queue, but the queue
-can render mock hazards until then.
+Phase 1 (risk + heatmap + Postgres). Hazards are already real (Phase 1), so the triage queue
+uses live data. **Phase 4 is now primarily the React UI build-out** — the backend API is done.
 
 ## Definition of done
 - Dashboard loads the demo city's heatmap, top black spots, a trend line, and hazards.
