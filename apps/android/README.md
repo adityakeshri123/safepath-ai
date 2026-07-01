@@ -15,7 +15,18 @@ a 🟢🟡🔴 risk overlay on the map, and on-device Gemma that explains *why* 
   (TextToSpeech), a **mic "Ask AI"** button (SpeechRecognizer), and a **proximity trigger**
   that speaks a warning as the driver approaches a high-risk zone. Gemma explains only —
   the score always comes from `POST /api/v1/risk/score`. See **Configuration §3–4** for the
-  model push and permissions. Hazard reporting and routing remain Phase 3 TODOs.
+  model push and permissions.
+- **Phase 3 status (routing + community):** **safer routes** and **hazard reporting**.
+  - **Safer route:** **long-press the map** to set a destination → `POST /api/v1/route/safe`
+    → a **"Fastest vs Safest"** comparison card (ETA, distance, cumulative risk per route,
+    with a **Recommended** badge on the backend-flagged route). Selecting a route draws it
+    as a **`Polyline`** on the map — the encoded polyline is decoded on-device with
+    `PolyUtil.decode` — and any **high-risk sub-segments are overlaid in red**.
+  - **Report a hazard:** a **"Report hazard" FAB** opens a dialog (hazard-type dropdown from
+    the fixed vocabulary + optional note) → `POST /api/v1/hazards` at the driver's current
+    location → the hazard markers refresh so the report shows up. Offline queueing (Room)
+    is a **TODO**; it is online-only for now. The app still computes no routing/scoring —
+    the backend owns all of it (see **How the Phase 3 flow works** below).
 
 ## Toolchain versions
 
@@ -171,10 +182,10 @@ apps/android/
       │  ├─ SafePathApplication.kt
       │  ├─ MainActivity.kt      # hosts MapScreen
       │  ├─ data/                # API layer (talks only to Spring /api/v1)
-      │  │  ├─ Models.kt         # Heatmap, Hazard, RiskLevel + Score request/response DTOs
-      │  │  ├─ SafePathApi.kt    # Retrofit: getHeatmap, getHazards, POST risk/score
+      │  │  ├─ Models.kt         # Heatmap, Hazard, RiskLevel, Score + Route + hazard-report DTOs
+      │  │  ├─ SafePathApi.kt    # Retrofit: getHeatmap, getHazards, risk/score, route/safe, POST/vote hazards
       │  │  ├─ RetrofitClient.kt # BuildConfig.API_BASE_URL + OkHttp logging
-      │  │  └─ RiskRepository.kt # thin wrapper over the API (adds score())
+      │  │  └─ RiskRepository.kt # thin wrapper over the API (score(), safeRoute(), reportHazard())
       │  ├─ ai/                  # on-device AI
       │  │  └─ GemmaExplainer.kt # MediaPipe LlmInference (Gemma 3 1B); template fallback
       │  ├─ voice/               # hands-free voice
@@ -182,9 +193,12 @@ apps/android/
       │  ├─ location/            # driver position + proximity trigger
       │  │  └─ LocationProvider.kt # FusedLocationProvider → Flow<LatLng>
       │  ├─ ui/map/              # MVVM map feature
-      │  │  ├─ MapViewModel.kt   # StateFlow<MapUiState>; viewport + score/explain/proximity/voice
-      │  │  ├─ MapScreen.kt      # map + risk circles + hazards + "⚠ Why?" + mic + bottom sheet
+      │  │  ├─ MapViewModel.kt   # StateFlow<MapUiState>; viewport + score/explain/proximity/voice + route + report
+      │  │  ├─ MapScreen.kt      # map + risk circles + hazards + route polyline + "⚠ Why?" + mic + report FAB
       │  │  └─ H3Decoder.kt      # decode H3 cell → lat/lng center (Uber H3)
+      │  ├─ ui/route/            # Phase 3 route + report UI
+      │  │  ├─ RouteRendering.kt # decode route polylines (PolyUtil) + risk-level → colour
+      │  │  └─ RouteUi.kt        # "Fastest vs Safest" card + "Report hazard" dialog
       │  └─ ui/theme/            # Color.kt (risk tokens), Theme.kt, Type.kt
       └─ res/                    # strings, colors, themes, adaptive launcher icon
 ```
@@ -231,4 +245,34 @@ apps/android/
   answer shown + spoken. Grounded only in the current risk context; needs mic permission.
 - **Proximity:** on each location update, the nearest un-warned HIGH cell within ~350 m is
   scored and its Gemma warning is spoken once (debounced by H3 cell id).
-```
+
+### Phase 3 — Routing & community hazards
+- [x] **Data layer:** `SafePathApi.safeRoute()` (`POST /route/safe`) + `postHazard()`
+      (`POST /hazards`) + `voteHazard()`; DTOs `SafeRouteRequest/Response`, `RouteOption`,
+      `RiskSegment`, `ReportHazardRequest/Response`, `HazardType` (`data/Models.kt`).
+      `RiskRepository` gains `safeRoute(...)` and `reportHazard(...)`.
+- [x] **Safer-route UI:** long-press the map to set a destination → `POST /route/safe` →
+      a **"Fastest vs Safest"** comparison card (`ui/route/RouteUi.kt`) with ETA, distance,
+      cumulative risk, and a **Recommended** badge. The selected route is drawn as a
+      **`Polyline`**; high-risk sub-segments are overlaid in **red**.
+- [x] **Report hazard:** a **"Report hazard" FAB** → dialog (fixed-vocabulary type dropdown
+      + optional note) → `POST /hazards` at the current location → markers refresh.
+- [ ] TODO: offline queue (Room outbox keyed by `clientId`) for hazard reports + route
+      cache; a route-preference toggle (fastest/safest/balanced) on the comparison card.
+
+#### How the Phase 3 flow works
+- **Safer route:** `GoogleMap(onMapLongClick=…)` → `MapViewModel.requestRoute(dest)` calls
+  `RiskRepository.safeRoute(origin, dest, preference)` (origin = the driver's fix, else the
+  viewport centre). The response's routes go into `RouteUiState`; the backend-flagged
+  `recommended` route is pre-selected. `RouteComparisonCard` shows the comparison; picking a
+  row calls `selectRoute()`. `RouteOverlay` (in `MapScreen`) decodes the selected route's
+  polyline via `RouteRendering.decode` (`PolyUtil.decode`, from `android-maps-utils`) and
+  draws a base `Polyline` coloured by the route's overall risk, then overlays each
+  `riskSegment` polyline in red (wider, `zIndex = 1f`).
+- **Report hazard:** the FAB calls `MapViewModel.showReportDialog()`; `ReportHazardDialog`
+  collects a `HazardType` + note and calls `reportHazard(type, note)`, which POSTs to
+  `/hazards` at the current `driverLocation` (with an ISO `reportedAt` + a stable
+  `clientId` from `Settings.Secure.ANDROID_ID` for dedupe), then re-runs `loadViewport(...)`
+  so the new marker appears. A brief status banner confirms the report.
+- **No business logic in the app:** routing, route scoring, and hazard validation are all
+  server-side; the app only sends the driver's intent and renders the returned DTOs.

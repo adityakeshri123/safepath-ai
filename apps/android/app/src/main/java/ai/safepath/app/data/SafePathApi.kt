@@ -3,6 +3,7 @@ package ai.safepath.app.data
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.Path
 import retrofit2.http.Query
 
 /**
@@ -55,7 +56,36 @@ interface SafePathApi {
     @POST("risk/score")
     suspend fun score(@Body request: ScoreRequest): ScoreResponse
 
-    // TODO(Phase 3): POST hazards (report), POST hazards/{id}/vote, POST route/safe.
+    /**
+     * `POST /api/v1/route/safe`
+     *
+     * Returns candidate routes (fastest + safest) with per-route ETA, distance and
+     * cumulative risk, plus a recommended flag. The backend gets alternatives from Google
+     * Directions and scores each polyline — the app does NO routing/scoring, it just draws
+     * the returned polylines and shows the comparison.
+     */
+    @POST("route/safe")
+    suspend fun safeRoute(@Body request: SafeRouteRequest): SafeRouteResponse
+
+    /**
+     * `POST /api/v1/hazards`
+     *
+     * Submit a community hazard report at the given location. The backend validates it and
+     * merges active hazards into nearby risk (Phase 1). Responds `201` with the created
+     * hazard `{ id, status }`.
+     */
+    @POST("hazards")
+    suspend fun postHazard(@Body request: ReportHazardRequest): ReportHazardResponse
+
+    /**
+     * `POST /api/v1/hazards/{id}/vote`
+     *
+     * Upvote / confirm an existing hazard (crowd validation). Returns the updated hazard.
+     */
+    @POST("hazards/{id}/vote")
+    suspend fun voteHazard(@Path("id") id: String): Hazard
+
+    // Offline queue for report/vote (Room) is a TODO — see RiskRepository.
 }
 
 /**

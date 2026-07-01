@@ -5,12 +5,16 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import ai.safepath.app.ai.GemmaExplainer
 import ai.safepath.app.data.Hazard
+import ai.safepath.app.data.HazardType
 import ai.safepath.app.data.HeatmapCell
 import ai.safepath.app.data.RiskLevel
 import ai.safepath.app.data.RiskRepository
+import ai.safepath.app.data.RouteOption
+import ai.safepath.app.data.RoutePreference
 import ai.safepath.app.data.ScoreResult
 import ai.safepath.app.location.LocationProvider
 import ai.safepath.app.voice.VoiceController
+import android.provider.Settings
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
 import com.google.maps.android.SphericalUtil
@@ -38,6 +42,36 @@ data class MapUiState(
     val isListening: Boolean = false,
     /** Transient one-line voice/mic status (e.g. errors) shown near the mic button. */
     val voiceStatus: String? = null,
+    /** Safer-route state: the destination, candidate routes, and the selected route. */
+    val route: RouteUiState = RouteUiState(),
+    /** Report-a-hazard state: dialog visibility, in-flight, and a transient result banner. */
+    val report: ReportUiState = ReportUiState(),
+)
+
+/**
+ * Safer-route UI state. Holds the tapped [destination], the backend's candidate [routes]
+ * (fastest + safest), the [selectedRouteId] to draw, and load/error flags. The app draws
+ * only what the backend returned — it never computes routes or risk.
+ */
+data class RouteUiState(
+    val destination: LatLng? = null,
+    val routes: List<RouteOption> = emptyList(),
+    val selectedRouteId: String? = null,
+    val isLoading: Boolean = false,
+    val errorMessage: String? = null,
+) {
+    /** The currently selected route (defaults to the recommended/first when unset). */
+    val selectedRoute: RouteOption?
+        get() = routes.firstOrNull { it.id == selectedRouteId }
+            ?: routes.firstOrNull { it.recommended }
+            ?: routes.firstOrNull()
+}
+
+/** State for the "Report a hazard" flow: dialog open, submitting, and a result message. */
+data class ReportUiState(
+    val dialogVisible: Boolean = false,
+    val isSubmitting: Boolean = false,
+    val resultMessage: String? = null,
 )
 
 /**
@@ -86,15 +120,27 @@ class MapViewModel @JvmOverloads constructor(
     private var loadJob: Job? = null
     private var locationJob: Job? = null
     private var scoreJob: Job? = null
+    private var routeJob: Job? = null
+    private var reportJob: Job? = null
+
+    // Last visible viewport — reused to refresh hazard markers after a report lands.
+    private var lastBounds: LatLngBounds? = null
 
     // Cells we've already warned about, so the proximity trigger fires once per zone.
     private val warnedCells = mutableSetOf<String>()
+
+    /** Stable per-device id for offline-sync dedupe on hazard reports (contract `clientId`). */
+    @Suppress("HardwareIds")
+    private val clientId: String = runCatching {
+        Settings.Secure.getString(application.contentResolver, Settings.Secure.ANDROID_ID)
+    }.getOrNull() ?: "unknown-device"
 
     /**
      * Fetch the heatmap + hazards for the currently visible [bounds]. Safe to call on
      * every camera-idle: it cancels any previous in-flight load first.
      */
     fun loadViewport(bounds: LatLngBounds, time: String? = null) {
+        lastBounds = bounds
         val sw = bounds.southwest
         val ne = bounds.northeast
 
@@ -336,11 +382,175 @@ class MapViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(voiceStatus = null) }
     }
 
+    // --- Safer route: set destination → POST /route/safe → draw + compare -----
+
+    /**
+     * Request safer routes from the driver's current position (fallback: last viewport
+     * centre) to [destination] via `POST /api/v1/route/safe`. Stores the returned routes
+     * and pre-selects the backend's recommended one. The app draws the polylines — it does
+     * NO routing/scoring.
+     */
+    fun requestRoute(
+        destination: LatLng,
+        preference: RoutePreference = RoutePreference.BALANCED,
+    ) {
+        val origin = _uiState.value.driverLocation ?: lastBounds?.center
+        if (origin == null) {
+            _uiState.update {
+                it.copy(
+                    route = it.route.copy(
+                        destination = destination,
+                        errorMessage = "Waiting for your location — try again in a moment.",
+                    ),
+                )
+            }
+            return
+        }
+
+        routeJob?.cancel()
+        _uiState.update {
+            it.copy(
+                route = it.route.copy(
+                    destination = destination,
+                    isLoading = true,
+                    errorMessage = null,
+                ),
+            )
+        }
+        routeJob = viewModelScope.launch {
+            try {
+                val response = repository.safeRoute(
+                    origin = origin,
+                    destination = destination,
+                    preference = preference,
+                )
+                val recommended = response.routes.firstOrNull { it.recommended }
+                    ?: response.routes.firstOrNull()
+                _uiState.update {
+                    it.copy(
+                        route = it.route.copy(
+                            routes = response.routes,
+                            selectedRouteId = recommended?.id,
+                            isLoading = false,
+                            errorMessage = if (response.routes.isEmpty()) {
+                                "No routes found for this destination."
+                            } else {
+                                null
+                            },
+                        ),
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        route = it.route.copy(
+                            isLoading = false,
+                            errorMessage = e.message ?: "Couldn't get a route. Is the backend running?",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
+    /** Select which candidate route is drawn on the map (from the comparison card). */
+    fun selectRoute(route: RouteOption) {
+        _uiState.update { it.copy(route = it.route.copy(selectedRouteId = route.id)) }
+    }
+
+    /** Clear the current destination + routes (removes the polylines and the card). */
+    fun clearRoute() {
+        routeJob?.cancel()
+        _uiState.update { it.copy(route = RouteUiState()) }
+    }
+
+    // --- Report a hazard: dialog → POST /hazards → refresh markers ------------
+
+    /** Show the "Report a hazard" dialog. */
+    fun showReportDialog() {
+        _uiState.update { it.copy(report = it.report.copy(dialogVisible = true, resultMessage = null)) }
+    }
+
+    /** Dismiss the report dialog (no submit). */
+    fun dismissReportDialog() {
+        if (_uiState.value.report.isSubmitting) return
+        _uiState.update { it.copy(report = it.report.copy(dialogVisible = false)) }
+    }
+
+    fun clearReportMessage() {
+        _uiState.update { it.copy(report = it.report.copy(resultMessage = null)) }
+    }
+
+    /**
+     * Submit a hazard [type] (+ optional [note]) at the driver's current location via
+     * `POST /api/v1/hazards`, then refresh the hazard markers for the current viewport so
+     * the new report appears. Requires a location fix.
+     *
+     * TODO(Phase 3): if offline, enqueue in a Room outbox keyed by [clientId] and flush on
+     *   reconnect. Kept online-only for now.
+     */
+    fun reportHazard(type: HazardType, note: String) {
+        val location = _uiState.value.driverLocation
+        if (location == null) {
+            _uiState.update {
+                it.copy(
+                    report = it.report.copy(
+                        dialogVisible = false,
+                        resultMessage = "Need your location to report a hazard.",
+                    ),
+                )
+            }
+            return
+        }
+
+        reportJob?.cancel()
+        _uiState.update { it.copy(report = it.report.copy(isSubmitting = true)) }
+        reportJob = viewModelScope.launch {
+            try {
+                repository.reportHazard(
+                    location = location,
+                    type = type,
+                    description = note,
+                    reportedAt = nowIso(),
+                    clientId = clientId,
+                )
+                _uiState.update {
+                    it.copy(
+                        report = ReportUiState(
+                            dialogVisible = false,
+                            isSubmitting = false,
+                            resultMessage = "${type.label} reported. Thanks!",
+                        ),
+                    )
+                }
+                // Refresh markers so the new hazard shows up for this client too.
+                lastBounds?.let { loadViewport(it) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        report = it.report.copy(
+                            isSubmitting = false,
+                            dialogVisible = false,
+                            resultMessage = e.message ?: "Couldn't send the report. Try again.",
+                        ),
+                    )
+                }
+            }
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         voice.shutdown()
         gemma.close()
     }
+
+    /** Current instant as an ISO-8601 string for `reportedAt` (minSdk 26 has java.time). */
+    private fun nowIso(): String = java.time.OffsetDateTime.now().toString()
 
     companion object {
         /** Warn when within this many metres of a high-risk cell centre. */

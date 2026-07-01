@@ -3,6 +3,10 @@ package ai.safepath.app.ui.map
 import ai.safepath.app.data.Hazard
 import ai.safepath.app.data.HeatmapCell
 import ai.safepath.app.data.RiskLevel
+import ai.safepath.app.data.RouteOption
+import ai.safepath.app.ui.route.ReportHazardDialog
+import ai.safepath.app.ui.route.RouteComparisonCard
+import ai.safepath.app.ui.route.RouteRendering
 import ai.safepath.app.ui.theme.RiskAmber
 import ai.safepath.app.ui.theme.RiskGreen
 import ai.safepath.app.ui.theme.RiskRed
@@ -33,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -57,6 +62,7 @@ import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberUpdatedMarkerState
 
@@ -163,6 +169,8 @@ fun MapScreen(
             modifier = Modifier.fillMaxSize(),
             cameraPositionState = cameraPositionState,
             properties = MapProperties(isMyLocationEnabled = hasLocationPermission),
+            // Long-press anywhere to set a destination → request safer routes.
+            onMapLongClick = { latLng -> viewModel.requestRoute(latLng) },
         ) {
             // Risk heatmap: one translucent circle per H3 cell. Tapping a HIGH-risk cell
             // triggers the score → Gemma explanation flow.
@@ -171,6 +179,18 @@ fun MapScreen(
             }
 
             uiState.hazards.forEach { hazard -> HazardMarker(hazard) }
+
+            // Selected safer route: base line + red high-risk sub-segments on top.
+            uiState.route.selectedRoute?.let { route -> RouteOverlay(route) }
+
+            // Destination marker for the requested route.
+            uiState.route.destination?.let { dest ->
+                Marker(
+                    state = rememberUpdatedMarkerState(position = dest),
+                    title = "Destination",
+                    snippet = "Long-press the map to change",
+                )
+            }
 
             // Driver-position marker (blue dot is also drawn by isMyLocationEnabled; this
             // adds an explicit labelled marker used by the proximity + "Why?" features).
@@ -193,7 +213,7 @@ fun MapScreen(
             )
         }
 
-        // --- Action buttons: "⚠ Why?" (score current position) + mic ("Ask AI") ---
+        // --- Action buttons: report hazard + "⚠ Why?" (score position) + mic ("Ask AI") ---
         Column(
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
             horizontalAlignment = Alignment.End,
@@ -203,6 +223,13 @@ fun MapScreen(
                 Icon(
                     imageVector = Icons.Filled.Mic,
                     contentDescription = "Ask AI — voice question (needs mic permission)",
+                )
+            }
+            // Report a community hazard at the current location.
+            FloatingActionButton(onClick = { viewModel.showReportDialog() }) {
+                Icon(
+                    imageVector = Icons.Filled.ReportProblem,
+                    contentDescription = "Report a hazard at your current location",
                 )
             }
             ExtendedFloatingActionButton(
@@ -217,19 +244,45 @@ fun MapScreen(
             )
         }
 
-        // Transient voice/mic status (listening / errors).
-        uiState.voiceStatus?.let { status ->
+        // --- Safer-route comparison card ("Fastest vs Safest") -------------------
+        // Shown once a destination is set (long-press). Anchored bottom-start so it doesn't
+        // collide with the action FABs on the bottom-end.
+        if (uiState.route.destination != null) {
+            RouteComparisonCard(
+                routes = uiState.route.routes,
+                selectedRouteId = uiState.route.selectedRoute?.id,
+                isLoading = uiState.route.isLoading,
+                onSelect = { viewModel.selectRoute(it) },
+                onClear = { viewModel.clearRoute() },
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 12.dp, end = 92.dp, bottom = 16.dp),
+            )
+        }
+
+        // Transient voice/mic status (listening / errors) + report result.
+        val transientStatus = uiState.voiceStatus ?: uiState.report.resultMessage
+        transientStatus?.let { status ->
             StatusBanner(
                 message = status,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
             )
         }
 
-        uiState.errorMessage?.let { message ->
+        // Errors: viewport load, then route errors (whichever is present).
+        (uiState.errorMessage ?: uiState.route.errorMessage)?.let { message ->
             ErrorBanner(
                 message = message,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
             )
+        }
+    }
+
+    // Auto-clear the report result banner after a moment.
+    LaunchedEffect(uiState.report.resultMessage) {
+        if (uiState.report.resultMessage != null) {
+            kotlinx.coroutines.delay(3000)
+            viewModel.clearReportMessage()
         }
     }
 
@@ -239,6 +292,44 @@ fun MapScreen(
             state = explanation,
             onDismiss = { viewModel.dismissExplanation() },
         )
+    }
+
+    // --- Report-a-hazard dialog ---------------------------------------------
+    if (uiState.report.dialogVisible) {
+        ReportHazardDialog(
+            isSubmitting = uiState.report.isSubmitting,
+            onSubmit = { type, note -> viewModel.reportHazard(type, note) },
+            onDismiss = { viewModel.dismissReportDialog() },
+        )
+    }
+}
+
+/**
+ * Draws the selected route as a base [Polyline] coloured by its overall risk level, then
+ * overlays each high-risk sub-segment in red on top (wider) so danger stands out. The app
+ * only decodes the backend's encoded polylines — it computes no geometry or risk itself.
+ */
+@Composable
+private fun RouteOverlay(route: RouteOption) {
+    val points = RouteRendering.routePoints(route)
+    if (points.size >= 2) {
+        Polyline(
+            points = points,
+            color = RouteRendering.riskColor(route.riskLevel),
+            width = RouteRendering.ROUTE_WIDTH,
+        )
+    }
+    // High-risk sub-segments in red, drawn over the base line.
+    route.riskSegments.forEach { segment ->
+        val segPoints = RouteRendering.segmentPoints(segment)
+        if (segPoints.size >= 2) {
+            Polyline(
+                points = segPoints,
+                color = RiskRed,
+                width = RouteRendering.RISK_SEGMENT_WIDTH,
+                zIndex = 1f,
+            )
+        }
     }
 }
 
@@ -426,5 +517,6 @@ private fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
     )
 }
 
-// TODO(Phase 3): "Report a hazard" FAB (POST /api/v1/hazards, offline-queued) and the
-//   safer-route flow (POST /api/v1/route/safe) drawing route polylines coloured by risk.
+// Phase 3 (implemented): "Report a hazard" FAB → POST /api/v1/hazards, and the safer-route
+// flow (long-press → POST /api/v1/route/safe) drawing route polylines coloured by risk with
+// red high-risk sub-segments. Offline queue for reports/routes (Room) remains a TODO.
