@@ -1,8 +1,14 @@
-"""SafePath AI · Risk Service — FastAPI app (Phase 0 skeleton).
+"""SafePath AI · Risk Service — FastAPI app (Phase 1, real model).
 
 Internal service called by the Spring backend (never by apps directly).
-Endpoints and shapes match `.claude/docs/07-risk-engine.md` exactly. In Phase 0
-predictions are DETERMINISTIC MOCKS (see app/scoring.py); no real model is loaded.
+Endpoints and shapes match `.claude/docs/07-risk-engine.md` exactly.
+
+At startup we load the baked-in artifacts (models/risk-xgb.ubj + feature schema +
+precomputed tiles). If they are MISSING (e.g. a bare `uvicorn` dev run before
+training), we log a warning and fall back to the deterministic mock in
+`app/scoring.py` so dev never crashes. In Docker the image trains the model at
+build time (`RUN python -m training.train`), so the container serves real
+XGBoost predictions with SHAP-derived factors.
 
 Run locally:
     uvicorn app.main:app --reload --port 8000
@@ -10,11 +16,16 @@ Run locally:
 
 from __future__ import annotations
 
+import json
+import logging
 import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from . import predict as real_predict
+from . import scoring as mock
+from .model import get_model
 from .schemas import (
     FactorCode,
     HeatmapCell,
@@ -25,21 +36,26 @@ from .schemas import (
     PredictRequest,
     PredictResponse,
     PredictResult,
-    RiskLevel,
 )
-from .scoring import factors_for, level_for, score_point
+
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger("safepath.ai")
 
 # Config from env with safe defaults (never hardcode ports/secrets).
 SERVICE_PORT = int(os.getenv("AI_SERVICE_PORT", "8000"))
 MODEL_VERSION = os.getenv("MODEL_VERSION", "2026.07.01")
 
+_HERE = os.path.dirname(__file__)
+_METRICS_PATH = os.path.normpath(os.path.join(_HERE, "..", "models", "metrics.json"))
+_SCHEMA_PATH = os.path.normpath(os.path.join(_HERE, "..", "models", "feature_schema.json"))
+
 app = FastAPI(
     title="SafePath AI · Risk Service",
     version=MODEL_VERSION,
-    description="Internal risk-scoring API (Phase 0 skeleton — canned/mock predictions).",
+    description="Internal risk-scoring API (Phase 1 — real XGBoost model + SHAP factors).",
 )
 
-# Permissive CORS for dev only. Phase 1+: tighten to the dashboard/backend origins.
+# Permissive CORS for dev only. Later: tighten to the dashboard/backend origins.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -47,6 +63,21 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Load the model once at import/startup (singleton). Missing artifacts → mock.
+MODEL = get_model()
+if MODEL.is_ready():
+    logger.info("SafePath AI serving REAL XGBoost model.")
+else:
+    logger.warning("SafePath AI serving MOCK scores (model artifacts not found).")
+
+
+def _read_json(path: str) -> dict | None:
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return None
 
 
 @app.get("/health")
@@ -57,11 +88,24 @@ def health() -> dict[str, str]:
 
 @app.get("/model/info", response_model=ModelInfo)
 def model_info() -> ModelInfo:
-    """Transparency endpoint for the demo.
+    """Transparency endpoint — reads metrics.json + feature_schema.json when present."""
+    metrics = _read_json(_METRICS_PATH)
+    schema = _read_json(_SCHEMA_PATH)
 
-    # TODO Phase 1: read version/trainedAt/metrics from models/metrics.json and
-    #   the feature list from models/feature_schema.json.
-    """
+    if MODEL.is_ready() and metrics and schema:
+        return ModelInfo(
+            version=schema.get("version", MODEL_VERSION),
+            trainedAt=schema.get("trainedAt", "2026-07-01T10:00:00Z"),
+            features=schema.get("featureDisplay", schema.get("featureOrder", [])),
+            metrics=ModelMetrics(
+                mae=float(metrics.get("mae", 0.0)),
+                rmse=float(metrics.get("rmse", 0.0)),
+                holdout_area=str(metrics.get("holdout_area", "unknown")),
+            ),
+            factorVocabulary=list(FactorCode),
+        )
+
+    # Fallback (mock mode): report the intended feature list + placeholder metrics.
     return ModelInfo(
         version=MODEL_VERSION,
         trainedAt="2026-07-01T10:00:00Z",
@@ -69,13 +113,16 @@ def model_info() -> ModelInfo:
             "road_type",
             "lanes",
             "speed_limit",
-            "oneway",
             "junction",
-            "accident_count",
-            "severity",
+            "distance_to_nearest_blackspot",
+            "blackspot_weight",
+            "blackspot_proximity",
             "time_bucket",
             "day_of_week",
+            "is_weekend",
             "weather",
+            "rainfall_mm",
+            "visibility_km",
             "traffic_density",
         ],
         metrics=ModelMetrics(mae=0.7, rmse=1.1, holdout_area="electronic_city"),
@@ -87,18 +134,26 @@ def model_info() -> ModelInfo:
 def predict(req: PredictRequest) -> PredictResponse:
     """Score one or more points with live context.
 
-    Phase 0: deterministic mock scores + plausible factors (app/scoring.py).
-    # TODO Phase 1: XGBoost prediction + SHAP-derived factors.
+    Real path: featurize each (lat,lng,context) against the bundled black spots,
+    run XGBoost, and derive the top-3 factors from SHAP. Falls back to the
+    deterministic mock when the model is unavailable.
     """
     results: list[PredictResult] = []
     for point in req.points:
-        score = score_point(point.lat, point.lng, req.context)
-        detail = factors_for(point.lat, point.lng, req.context)
+        if MODEL.is_ready():
+            score, level, detail = real_predict.predict_point(
+                MODEL, point.lat, point.lng, req.context
+            )
+        else:
+            score = mock.score_point(point.lat, point.lng, req.context)
+            level = mock.level_for(score)
+            detail = mock.factors_for(point.lat, point.lng, req.context)
+
         results.append(
             PredictResult(
                 id=point.id,
                 riskScore=score,
-                riskLevel=level_for(score),
+                riskLevel=level,
                 factors=[d.code for d in detail],
                 factorDetail=detail,
             )
@@ -108,32 +163,42 @@ def predict(req: PredictRequest) -> PredictResponse:
 
 @app.post("/predict/heatmap", response_model=HeatmapResponse)
 def predict_heatmap(req: HeatmapRequest) -> HeatmapResponse:
-    """Return a small deterministic risk grid across the bbox.
+    """Return risk tiles for the bbox.
 
-    Phase 0: ~12 synthesised cells with fake H3 strings.
-    # TODO Phase 1: read models/precomputed_risk.parquet and emit real H3 cells.
+    Real path: serve from precomputed_risk.parquet (bbox + time-bucket filter).
+    Falls back to a small deterministic grid (model or mock) when precompute is
+    empty / the bbox has no tiles.
     """
-    min_lng, min_lat, max_lng, max_lat = req.bbox
+    if MODEL.is_ready() and MODEL.has_precomputed():
+        cells = real_predict.heatmap_cells(MODEL, req.bbox, req.time)
+        if cells:
+            return HeatmapResponse(cells=cells, ttlSeconds=900)
 
-    cols, rows = 4, 3  # 12 cells
+    # Fallback: synthesize a small grid across the bbox.
+    return _grid_heatmap(req)
+
+
+def _grid_heatmap(req: HeatmapRequest) -> HeatmapResponse:
+    """Deterministic ~12-cell grid across the bbox (model if ready, else mock)."""
+    min_lng, min_lat, max_lng, max_lat = req.bbox
+    cols, rows = 4, 3
     span_lng = max_lng - min_lng
     span_lat = max_lat - min_lat
 
     cells: list[HeatmapCell] = []
     for r in range(rows):
         for c in range(cols):
-            # Cell centre.
             lng = min_lng + span_lng * (c + 0.5) / cols
             lat = min_lat + span_lat * (r + 0.5) / rows
-            score = score_point(lat, lng)
-            # Fake but stable H3-looking index for the demo overlay.
+            if MODEL.is_ready():
+                from .schemas import Context
+
+                ctx = Context(timestamp=req.time) if req.time else None
+                score, level, _ = real_predict.predict_point(MODEL, lat, lng, ctx)
+            else:
+                score = mock.score_point(lat, lng)
+                level = mock.level_for(score)
             fake_h3 = f"8c{abs(hash((round(lat, 4), round(lng, 4)))) % (16**13):013x}"
-            cells.append(
-                HeatmapCell(
-                    h3=fake_h3,
-                    riskScore=score,
-                    riskLevel=level_for(score),
-                )
-            )
+            cells.append(HeatmapCell(h3=fake_h3, riskScore=score, riskLevel=level))
 
     return HeatmapResponse(cells=cells, ttlSeconds=900)

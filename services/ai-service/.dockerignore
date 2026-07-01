@@ -35,5 +35,9 @@ htmlcov/
 .gitignore
 README.md
 
-# Large training data (mounted or fetched, not baked here in Phase 0)
-data/
+# Generated model artifacts: the image TRAINS these at build time
+# (RUN python -m training.train), so never copy host-built ones in.
+models/
+
+# NOTE: training/data/ (curated blackspots.csv) IS copied — it is the committed
+# ground-truth signal the build trains on. Do not ignore it.

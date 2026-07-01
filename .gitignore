@@ -28,13 +28,22 @@ env/
 .pytest_cache/
 .ipynb_checkpoints/
 
-# large ML data / on-device model bundles (keep small XGBoost artifacts like *.ubj)
+# large ML data / on-device model bundles
 services/ai-service/data/raw/
 *.task
 *.tflite
 *.litertlm
 *.gguf
 *.bin
+
+# ---- ai-service generated model artifacts (BUILT at Docker image build via
+#      `RUN python -m training.train`; do NOT commit). The curated black-spot
+#      source (services/ai-service/training/data/blackspots.csv) IS committed. ----
+services/ai-service/models/
+*.ubj
+*.parquet
+services/ai-service/models/feature_schema.json
+services/ai-service/models/metrics.json
 
 # ---- Java / Spring / Maven (services/road-intelligence-service) ----
 target/
