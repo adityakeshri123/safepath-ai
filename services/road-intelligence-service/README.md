@@ -13,7 +13,7 @@ Directions (safe routes) and Postgres/PostGIS (segments, hazards, precomputed ti
 > realistic canned JSON matching the contract, so Android and the dashboard can build
 > against it before the real backend exists. Later phases wire in `AiServiceClient`,
 > Google Directions and the database (see the `// TODO Phase 1/3` markers in the
-> controllers).
+> services and repositories).
 
 ## Run
 
@@ -72,11 +72,27 @@ CORS allows the dashboard dev server (`http://localhost:5173`) on `/api/**`.
 
 ## Layout
 
+Standard layered packages: `controller` (thin — delegates only) → `service` (all
+business logic) → `repository` (the only data-access touchpoint) → `domain` (enums;
+entities later), plus `dto` (API records), `client`, `config`, `util` (shared helpers)
+and `exception` (global error handling).
+
 ```
 src/main/java/ai/safepath/roadintelligence/
 ├── RoadIntelligenceApplication.java
-├── client/     AiServiceClient (RestClient stub — wired in Phase 1)
-├── config/     AiServiceProperties, CorsConfig
-├── domain/     RiskLevel, HazardType, FactorCode (shared enums)
-└── web/        Risk/Route/Hazard/Dashboard controllers + dto/
+├── controller/  Risk/Route/Hazard/Dashboard controllers (thin — inject a service, delegate)
+├── service/     Risk/Route/Hazard/Dashboard services (all canned/business logic)
+├── repository/  Hazard/RoadSegment/PrecomputedRisk repositories + in-memory impls
+│                (@Repository; TODO Phase 1/3: Spring Data JPA over PostGIS)
+├── domain/      RiskLevel, HazardType, FactorCode (shared enums)
+├── dto/         API request/response records (mirror the contract)
+├── client/      AiServiceClient (RestClient stub — wired in Phase 1)
+├── config/      AiServiceProperties, CorsConfig
+├── util/        GeoUtils (lenient bbox parsing → Bbox record; used by HazardService)
+└── exception/   ApiError + GlobalExceptionHandler (@RestControllerAdvice), NotFoundException
 ```
+
+The hazard flow is stateful and layered end-to-end:
+`HazardController` → `HazardService` → `HazardRepository` (in-memory
+`ConcurrentHashMap`). `POST /hazards` creates + stores, `GET /hazards` lists (all or by
+bbox), `POST /hazards/{id}/vote` increments the stored vote count.

@@ -1,8 +1,8 @@
 package ai.safepath.roadintelligence.client;
 
 import ai.safepath.roadintelligence.config.AiServiceProperties;
-import ai.safepath.roadintelligence.web.dto.RiskScoreRequest;
-import ai.safepath.roadintelligence.web.dto.RiskScoreResponse;
+import ai.safepath.roadintelligence.dto.RiskScoreRequest;
+import ai.safepath.roadintelligence.dto.RiskScoreResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
