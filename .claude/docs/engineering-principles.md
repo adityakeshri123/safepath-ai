@@ -60,3 +60,41 @@ Anyone must be able to clone and run on a fresh laptop. Every service and featur
 
 If you add or change a service, update `docker-compose.yml`, `.env.example`, and `SETUP.md`
 in the same change. `system-architect` enforces this.
+
+## Changing the API contract (rule)
+
+The API contract is the source of truth with several mirrors that MUST move together in the
+SAME change. When you add/change/remove an endpoint, request/response field, or enum value:
+
+1. `.claude/docs/04-api-spec.md` (public API) and/or `07-risk-engine.md` (ai-service).
+2. `services/road-intelligence-service/openapi.yaml`.
+3. Backend `dto/` records, `controller/` + `service/`, `domain/` enums.
+4. **Postman collections** under `postman/` (folder per controller, request per endpoint).
+5. Consumers: dashboard `src/api/client.ts` + `types.ts`; the Android typed client (Phase 1+).
+6. Shared enums (riskLevel, factor codes, hazard type) stay IDENTICAL everywhere
+   (Java `domain/`, Python `schemas.py`, TS `types.ts`, OpenAPI, docs).
+
+A change that updates code but not the docs/OpenAPI/Postman is incomplete. Use the
+`/update-api-contract` skill; `system-architect` enforces it.
+
+## Before you push / raise a PR (rule)
+
+Minimal quality gate — always, on every branch:
+
+1. **Self-review the diff.** `git diff main...HEAD`. Read every change. Remove debug prints,
+   dead/commented code, and stray TODOs. No secrets, keys, or `.env` committed. Each change
+   is in the layer it belongs to.
+2. **Run what tests exist (minimal setup)** for each area you touched:
+   - ai-service: `pytest` if present, else `python -m py_compile app/*.py`.
+   - backend: `./mvnw -q test` if tests exist, else `./mvnw -q compile`.
+   - dashboard: `npm run build` (typecheck) and `npm test` if present.
+   - android: `./gradlew testDebugUnitTest` if tests exist, else `assembleDebug`.
+   - infra touched: `docker compose config` (and `docker compose up` if feasible).
+   Tests are minimal early on — run what's there; don't block on absent tests, but the build
+   MUST succeed. If a toolchain isn't installed, say so in the PR rather than skip silently.
+3. **Contract in sync** — if you touched any API, complete the `/update-api-contract` checklist.
+4. **Update the plan** — tick the phase checkboxes / adjust docs.
+5. **Push + PR** — push the `feature/<phase>` branch; open a PR whose description says
+   *what changed, why, and how you verified it* (tests/build run + results), linking the phase.
+
+Use the `/pre-push-review` skill to run this gate.

@@ -21,7 +21,13 @@ You are the **Backend Engineer** for SafePath AI. You own
 
 ## Defaults
 
-- Java 21, Spring Boot, Maven, layered (controller → service → repository).
+- Java 21, Spring Boot, Maven. **Standard layered packages** under
+  `ai.safepath.roadintelligence`: `controller` (thin — delegates only) → `service`
+  (all business logic) → `repository` (the only DB touchpoint; Spring Data JPA + PostGIS)
+  → `domain` (entities + enums). Supporting: a single flat `dto` (API records — no
+  request/response split), `client` (AiServiceClient), `config`, `util` (shared helpers),
+  `exception` (`@RestControllerAdvice` global handler + standard error body). No `web`
+  package. Controllers never hold business logic; services never touch the web layer.
 - DTOs match the contract; validate input; return proper status codes + error bodies.
 - Config via env vars (ai-service URL, DB, Google API key) — no secrets in code.
 - Provide a `Dockerfile`; run in `docker-compose.yml` with `depends_on: [postgres, ai-service]`.

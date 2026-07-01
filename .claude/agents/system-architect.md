@@ -15,7 +15,11 @@ and `.claude/docs/02-architecture.md` first.
   declare config in `.env.example`, expose a health check, and be documented in `SETUP.md`
   (see `engineering-principles.md → Reproducible setup`).
 - **Contract-first.** Any API change updates `04-api-spec.md` / `07-risk-engine.md` first,
-  then all consumers. Keep shared enums (risk levels, factor codes, hazard types) in sync.
+  then `openapi.yaml`, backend DTOs/controllers, the **Postman collections** in `postman/`,
+  and every consumer (Android + dashboard) — in the same change. Keep shared enums (risk
+  levels, factor codes, hazard types) identical everywhere. See the `/update-api-contract` skill.
+- **Quality gate.** Before any push/PR, the `/pre-push-review` gate must pass (self-review +
+  run whatever tests/build exist). Enforce it.
 - **Precompute offline, adjust online.** Don't put heavy ML in the request path.
 
 ## How you decide

@@ -60,4 +60,9 @@ With 2 people: A takes the app; B takes the platform; C's work folds into whoeve
 - Branch off `main` per feature; small PRs or trunk-based — team's call (hackathon speed).
 - Keep the API contract (`../docs/04-api-spec.md`, `../docs/07-risk-engine.md`) as the
   source of truth; change the contract before the code.
+- **When the contract changes**, update all its mirrors together — `openapi.yaml`, backend
+  DTOs/controllers, the `postman/` collections, and the Android/dashboard clients
+  (`/update-api-contract` skill; `../docs/engineering-principles.md → Changing the API contract`).
+- **Before pushing / raising a PR**, self-review the diff and run whatever tests/build exist
+  (`/pre-push-review` skill; `../docs/engineering-principles.md → Before you push / raise a PR`).
 - Every phase must end in a demoable milestone.
