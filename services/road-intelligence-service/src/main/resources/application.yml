@@ -25,3 +25,7 @@ safepath:
   # Default uses localhost for bare-metal dev; docker compose sets http://ai-service:8000.
   ai-service:
     url: ${AI_SERVICE_URL:http://localhost:8000}
+    # Short timeouts so a slow/down ai-service degrades gracefully (fallback score)
+    # rather than stalling /risk/score. Overridable via env.
+    connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:2000}

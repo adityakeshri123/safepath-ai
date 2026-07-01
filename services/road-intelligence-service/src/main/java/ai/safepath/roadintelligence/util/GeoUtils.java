@@ -12,8 +12,34 @@ public final class GeoUtils {
 
     private static final int BBOX_PARTS = 4;
 
+    /** Mean Earth radius in metres (WGS-84 sphere approximation) — used by {@link #haversineMeters}. */
+    private static final double EARTH_RADIUS_METERS = 6_371_000.0;
+
     private GeoUtils() {
         // Utility class — no instances.
+    }
+
+    /**
+     * Great-circle distance between two lat/lng points, in metres, via the haversine formula.
+     *
+     * <p>Accurate enough for the short (sub-kilometre) proximity checks we use to merge active
+     * community hazards into a scored point. Inputs are decimal degrees.</p>
+     *
+     * @param lat1 latitude of the first point (degrees)
+     * @param lng1 longitude of the first point (degrees)
+     * @param lat2 latitude of the second point (degrees)
+     * @param lng2 longitude of the second point (degrees)
+     * @return distance between the two points in metres (always &ge; 0)
+     */
+    public static double haversineMeters(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1);
+        double dLng = Math.toRadians(lng2 - lng1);
+        double sinLat = Math.sin(dLat / 2);
+        double sinLng = Math.sin(dLng / 2);
+        double a = sinLat * sinLat
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * sinLng * sinLng;
+        double c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        return EARTH_RADIUS_METERS * c;
     }
 
     /**
