@@ -8,9 +8,8 @@ import java.util.List;
  * Data-access contract for road segments (accident black spots + risk aggregates). See
  * 04-api-spec.md §5.
  *
- * <p>Phase 0: backed by an in-memory store ({@link InMemoryRoadSegmentRepository})
- * returning the same canned black spots as before. Later phases replace it with Spring Data
- * JPA over PostGIS (segments + historical accident counts).</p>
+ * <p>Backed by Postgres via {@code JpaRoadSegmentRepository} (Spring Data JPA over the
+ * {@code black_spot} table), ranking curated hotspots by severity-weighted danger.</p>
  */
 public interface RoadSegmentRepository {
 

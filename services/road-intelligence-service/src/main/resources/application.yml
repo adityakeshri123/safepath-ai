@@ -9,6 +9,25 @@ spring:
   jackson:
     default-property-inclusion: non_null
 
+  # Postgres — backend owns all durable state (segments, black spots, precomputed
+  # risk, hazards). Env-driven with localhost defaults for bare-metal dev; docker
+  # compose injects SPRING_DATASOURCE_* pointing at the `postgres` service.
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/safepath}
+    username: ${SPRING_DATASOURCE_USERNAME:safepath}
+    password: ${SPRING_DATASOURCE_PASSWORD:safepath}
+  jpa:
+    hibernate:
+      # The authoritative schema lives in db/init.sql (applied on a fresh volume).
+      # `update` reconciles safely without dropping data.
+      ddl-auto: update
+    # Keep transactions out of the view layer — controllers return DTOs, never entities.
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
 # Actuator: expose health so `docker compose` / probes can check the service.
 management:
   endpoints:
@@ -29,3 +48,7 @@ safepath:
     # rather than stalling /risk/score. Overridable via env.
     connect-timeout-ms: ${AI_SERVICE_CONNECT_TIMEOUT_MS:1000}
     read-timeout-ms: ${AI_SERVICE_READ_TIMEOUT_MS:2000}
+  # Seed CSVs (committed under db/seed/, mounted at /seed by docker compose) loaded
+  # into empty tables on first run. See config/DataSeeder + 08-detailed-design §3, §5.
+  seed:
+    dir: ${SEED_DIR:/seed}

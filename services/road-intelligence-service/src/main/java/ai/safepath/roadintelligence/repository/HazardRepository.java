@@ -8,9 +8,9 @@ import java.util.Optional;
 /**
  * Data-access contract for community hazards. See 04-api-spec.md §4, §5.
  *
- * <p>Phase 0: backed by an in-memory store ({@link InMemoryHazardRepository}) so the mock is
- * stateful. Later phases replace the impl with Spring Data JPA over PostGIS without touching
- * the service layer.</p>
+ * <p>Backed by Postgres via {@code JpaHazardRepository} (Spring Data JPA over the {@code hazard}
+ * table). The service layer depends only on this interface, so the datastore can evolve
+ * (e.g. PostGIS spatial queries) without touching it.</p>
  */
 public interface HazardRepository {
 
