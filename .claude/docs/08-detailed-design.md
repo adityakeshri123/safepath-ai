@@ -171,3 +171,16 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   dedupe + all error cases; Playwright on :5173 (KPIs, 7-hazard queue, trend, 80-cell heatmap);
   `assembleDebug`, `npm run build`, `mvn compile`, `py_compile` all pass. Weather/traffic context
   wiring deliberately deferred to Phase 7 (needs API keys).
+- **Phase 6 (demo prep, 2026-07-02)** — **Android demo mode** (DEBUG builds only): "Demo"
+  chip replays a scripted 33-fix drive (`DemoDriveSimulator`, Sony World → Silk Board →
+  beyond, 1 Hz) through the normal marker + proximity path so the spoken warning fires on
+  cue; stop→start replays and re-arms the warning; dead in release builds. **Instant
+  explanations:** Room-cached last Gemma wording per H3 cell (`ExplanationStore`, DB v2) +
+  one built-in canned Silk Board entry — wording only, scores always live; cached text
+  shows/speaks immediately, live Gemma silently replaces it (never speaks twice; a template
+  never downgrades cached text). **Postman mock** (backup backend): mock server on the
+  road-intelligence collection, 10 examples captured from the live seeded stack (Silk Board
+  score 9.1, 78/90-cell heatmaps, routes, 7 hazards, summary); private —
+  https://ab02696d-43f9-4518-95af-2c0109368404.mock.pstmn.io. **`docs/demo-runbook.md`:**
+  locked dataset+route, T-60 checklist, 3-min operator script, fallback layers (restart →
+  mock → video), judge Q&A. Rehearsal + backup recording remain human tasks (runbook §3/§5).

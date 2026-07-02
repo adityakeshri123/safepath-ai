@@ -2,6 +2,7 @@
 
 package ai.safepath.app.ui.map
 
+import ai.safepath.app.BuildConfig
 import ai.safepath.app.data.Hazard
 import ai.safepath.app.data.HeatmapCell
 import ai.safepath.app.data.RiskLevel
@@ -31,6 +32,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -39,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Warning
@@ -216,6 +219,26 @@ fun MapScreen(
         if (uiState.isLoading) {
             CircularProgressIndicator(
                 modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).size(28.dp),
+            )
+        }
+
+        // DEBUG-only demo drive toggle (Phase 6): one tap replays the scripted route
+        // (Sony World Junction → Silk Board → beyond) instead of real GPS so the spoken
+        // proximity warning fires on cue on stage; one tap stops. Never built into the
+        // release UI.
+        if (BuildConfig.DEBUG) {
+            DemoModeChip(
+                active = uiState.isDemoMode,
+                onToggle = {
+                    if (uiState.isDemoMode) {
+                        viewModel.setDemoMode(false)
+                        // Back to real GPS — the UI owns the permission check.
+                        if (hasLocationPermission) viewModel.startLocationUpdates()
+                    } else {
+                        viewModel.setDemoMode(true)
+                    }
+                },
+                modifier = Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 12.dp),
             )
         }
 
@@ -507,6 +530,32 @@ private fun nearestCell(cells: List<HeatmapCell>, point: LatLng): HeatmapCell? =
         dLat * dLat + dLng * dLng // squared degrees is fine for a nearest-of comparison
     }
 
+/**
+ * DEBUG-only "Demo" toggle chip (Phase 6). Selected = the scripted demo drive is feeding
+ * positions. State is conveyed by the label ("Demo" / "Demo on") + the chip's selected
+ * shape, never colour alone. The caller gates rendering on `BuildConfig.DEBUG`.
+ */
+@Composable
+private fun DemoModeChip(
+    active: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FilterChip(
+        selected = active,
+        onClick = onToggle,
+        label = { Text(if (active) "Demo on" else "Demo") },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Filled.DirectionsCar,
+                contentDescription = null, // the label next to it names the control
+                modifier = Modifier.size(16.dp),
+            )
+        },
+        modifier = modifier,
+    )
+}
+
 @Composable
 private fun RiskLegendOverlay(modifier: Modifier = Modifier) {
     Column(
@@ -601,3 +650,6 @@ private fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
 // Phase 5 (implemented): offline resilience — Room-cached heatmap/routes replayed when the
 // network fails (offline banner + "saved data" indicators), hazard reports queued offline
 // and synced on reconnect/resume, and loading/empty/error states for every flow above.
+// Phase 6 (implemented): demo prep — a DEBUG-only "Demo" chip replays the scripted demo
+// drive (Sony World → Silk Board → beyond) through the normal proximity path, and cached/
+// canned explanation wording makes the "Why?" sheet + spoken warning instant on stage.

@@ -6,13 +6,16 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 /**
- * Room database for the Phase 5 offline-first behaviour. Three small tables:
+ * Room database for the Phase 5 offline-first behaviour (+ Phase 6 demo prep). Four small
+ * tables:
  *
  *  - [HeatmapCellEntity] — risk tiles from `GET /risk/heatmap`, trusted for the
  *    response's `ttlSeconds` when offline;
  *  - [CachedRouteEntity] — the last successful `POST /route/safe` response (one row);
  *  - [PendingHazardEntity] — an outbox of hazard reports made offline, flushed on
- *    reconnect (deduped server-side via `clientId`).
+ *    reconnect (deduped server-side via `clientId`);
+ *  - [CachedExplanationEntity] — the last Gemma-generated wording per H3 cell so a
+ *    repeat "Why?" shows/speaks instantly (Phase 6; wording only, never the score).
  *
  * It is a **cache**, never a source of truth — the backend owns all scoring, routing and
  * hazard validation; the app only replays what the backend previously said. That's why
@@ -23,8 +26,9 @@ import androidx.room.RoomDatabase
         HeatmapCellEntity::class,
         CachedRouteEntity::class,
         PendingHazardEntity::class,
+        CachedExplanationEntity::class,
     ],
-    version = 1,
+    version = 2, // v2 (Phase 6): + cached_explanations. Destructive migration — it's a cache.
     exportSchema = false,
 )
 abstract class SafePathDatabase : RoomDatabase() {
@@ -32,6 +36,7 @@ abstract class SafePathDatabase : RoomDatabase() {
     abstract fun heatmapCellDao(): HeatmapCellDao
     abstract fun routeCacheDao(): RouteCacheDao
     abstract fun pendingHazardDao(): PendingHazardDao
+    abstract fun explanationCacheDao(): ExplanationCacheDao
 
     companion object {
         private const val DB_NAME = "safepath.db"
