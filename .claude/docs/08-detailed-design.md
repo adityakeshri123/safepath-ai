@@ -146,3 +146,9 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   risk-trend chart (inline SVG), hazard triage queue, MapLibre + h3-js heatmap (graceful
   degrade if tiles fail). Reads `/api/v1/dashboard/*` from Postgres. Verified live via
   Playwright: real data (Silk Board 9.5, 4 active hazards, 80 heatmap cells).
+- **App build verified** — installed the Android toolchain (JDK 17, Android SDK 34, Gradle 8.9)
+  and compiled the app to `app-debug.apk` (`./gradlew :app:assembleDebug` → BUILD SUCCESSFUL).
+  Fixes: `com.uber:h3` 4.1.3→4.4.0; maps-compose marker API `rememberUpdatedMarkerState`→
+  `rememberMarkerState` (6.1.2); Material3 exposed-dropdown → plain `DropdownMenu` + file-level
+  `ExperimentalMaterial3Api` opt-in for `ModalBottomSheet`. Committed the Gradle wrapper jar so
+  the project builds on clone.
