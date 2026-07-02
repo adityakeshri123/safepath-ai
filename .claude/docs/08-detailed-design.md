@@ -142,3 +142,7 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   with a deterministic no-key fallback; per-route risk by sampling 8–15 points → one batched
   `/predict`; high-risk sub-segments flagged. Android: Fastest-vs-Safest comparison + risk-colored
   route polyline + report-hazard FAB (`POST /hazards`). Backend verified live in Docker.
+- **Phase 4 (dashboard)** — React authority dashboard: KPI cards, top black-spots table,
+  risk-trend chart (inline SVG), hazard triage queue, MapLibre + h3-js heatmap (graceful
+  degrade if tiles fail). Reads `/api/v1/dashboard/*` from Postgres. Verified live via
+  Playwright: real data (Silk Board 9.5, 4 active hazards, 80 heatmap cells).
