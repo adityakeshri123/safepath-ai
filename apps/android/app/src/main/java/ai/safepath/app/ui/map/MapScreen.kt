@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+
 package ai.safepath.app.ui.map
 
 import ai.safepath.app.data.Hazard
@@ -64,7 +66,7 @@ import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.Marker
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
-import com.google.maps.android.compose.rememberUpdatedMarkerState
+import com.google.maps.android.compose.rememberMarkerState
 
 /**
  * Bengaluru — centred on the Silk Board junction corridor (a real black spot),
@@ -186,7 +188,7 @@ fun MapScreen(
             // Destination marker for the requested route.
             uiState.route.destination?.let { dest ->
                 Marker(
-                    state = rememberUpdatedMarkerState(position = dest),
+                    state = rememberMarkerState(position = dest),
                     title = "Destination",
                     snippet = "Long-press the map to change",
                 )
@@ -196,7 +198,7 @@ fun MapScreen(
             // adds an explicit labelled marker used by the proximity + "Why?" features).
             uiState.driverLocation?.let { loc ->
                 Marker(
-                    state = rememberUpdatedMarkerState(position = loc),
+                    state = rememberMarkerState(position = loc),
                     title = "You",
                     snippet = "Driver position",
                 )
@@ -356,7 +358,7 @@ private fun RiskCell(cell: HeatmapCell, onClick: (LatLng) -> Unit) {
 @Composable
 private fun HazardMarker(hazard: Hazard) {
     Marker(
-        state = rememberUpdatedMarkerState(position = LatLng(hazard.lat, hazard.lng)),
+        state = rememberMarkerState(position = LatLng(hazard.lat, hazard.lng)),
         title = hazardTitle(hazard.type),
         snippet = "Reported hazard · ${hazard.votes} confirmations",
     )

@@ -110,7 +110,7 @@ dependencies {
     // Uber H3 — decode heatmap cell IDs (H3 indexes) to their lat/lng centers so
     // each cell can be drawn as a translucent circle on the map. Backend owns the
     // scoring; the app only decodes + renders.
-    implementation("com.uber:h3:4.1.3")
+    implementation("com.uber:h3:4.4.0")
 
     // --- Networking: talk ONLY to Spring /api/v1 (never ai-service) ---------
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
