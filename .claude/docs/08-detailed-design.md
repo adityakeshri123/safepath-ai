@@ -152,3 +152,22 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   `rememberMarkerState` (6.1.2); Material3 exposed-dropdown → plain `DropdownMenu` + file-level
   `ExperimentalMaterial3Api` opt-in for `ModalBottomSheet`. Committed the Gradle wrapper jar so
   the project builds on clone.
+- **Phase 5 (resilience & polish, 2026-07-02)** — **Android offline:** Room cache
+  (`data/local/SafePathDatabase`, v1, destructive migration — it's a cache): heatmap cells keyed
+  by H3 honoring the response's `ttlSeconds` anchored at `generatedAt` (served on IOException;
+  flagged stale past TTL), single-row last-route cache (replayed when origin+destination within
+  300 m), and a hazard-report outbox flushed on reconnect/app-resume (`ConnectivityObserver` =
+  NetworkCallback flow, online = INTERNET+VALIDATED). Stable `clientId` = persisted random UUID
+  (replaces ANDROID_ID). Offline banner + queued-count chip + friendly offline copy; raw
+  exception text never reaches the driver. **Backend:** 7 curated demo hazards seeded iff the
+  `hazard` table is empty (deterministic content, `clientId='seed-demo'`, relative `reportedAt`
+  20 min–6 h, ~50 m from seeded black spots so they merge into `/risk/score`); POST /hazards
+  dedupes on (clientId, reportedAt µs-truncated, type) — retry returns the existing id, same 201
+  shape (contract unchanged); `reported_at` now app-settable + dedupe index; malformed
+  bbox/JSON/enum/reportedAt → 400, unknown path → 404, unknown method → 405 (ApiError shape).
+  **Dashboard:** per-panel skeleton/empty/error states with Retry, 30 s silent polling
+  (stale-data-over-error on failed polls, self-heals), "last updated" captions, favicon/title.
+  **Verified:** fresh volume `docker compose up` → 15/441/1764/7 rows seeded; curl checks for
+  dedupe + all error cases; Playwright on :5173 (KPIs, 7-hazard queue, trend, 80-cell heatmap);
+  `assembleDebug`, `npm run build`, `mvn compile`, `py_compile` all pass. Weather/traffic context
+  wiring deliberately deferred to Phase 7 (needs API keys).
