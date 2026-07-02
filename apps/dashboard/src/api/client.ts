@@ -1,7 +1,13 @@
 // Typed API client for the SafePath road-intelligence-service (/api/v1).
 // Talks ONLY to Spring; keep this aligned with .claude/docs/04-api-spec.md.
 
-import type { DashboardSummary, HazardListResponse, HazardStatus } from '../types';
+import type {
+  BBox,
+  DashboardSummary,
+  HazardListResponse,
+  HazardStatus,
+  HeatmapResponse,
+} from '../types';
 
 /**
  * Base URL for the backend. Reads Vite env at build/dev time and falls back to
@@ -62,4 +68,17 @@ export function getDashboardHazards(
 ): Promise<HazardListResponse> {
   const query = new URLSearchParams({ status });
   return getJson<HazardListResponse>(`/dashboard/hazards?${query.toString()}`);
+}
+
+/**
+ * GET /api/v1/risk/heatmap?bbox={minLng},{minLat},{maxLng},{maxLat}&time={iso}
+ * Risk grid (H3 cells) for the current map viewport. Decode cell.h3 with h3-js.
+ *
+ * @param bbox [minLng, minLat, maxLng, maxLat]
+ * @param time Optional ISO timestamp; defaults to "now" server-side if omitted.
+ */
+export function getHeatmap(bbox: BBox, time?: string): Promise<HeatmapResponse> {
+  const query = new URLSearchParams({ bbox: bbox.join(',') });
+  if (time) query.set('time', time);
+  return getJson<HeatmapResponse>(`/risk/heatmap?${query.toString()}`);
 }

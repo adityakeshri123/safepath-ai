@@ -58,3 +58,22 @@ export interface Hazard {
 export interface HazardListResponse {
   hazards: Hazard[];
 }
+
+// ---- Heatmap: GET /api/v1/risk/heatmap (+ /dashboard/heatmap) -----------
+
+/** A single H3 grid cell with a risk score, from the heatmap endpoint. */
+export interface HeatmapCell {
+  h3: string; // H3 index string (decode with h3-js)
+  riskScore: number; // 0–10
+  riskLevel: RiskLevel;
+}
+
+/** Shape of GET /api/v1/risk/heatmap (and GET /api/v1/dashboard/heatmap). */
+export interface HeatmapResponse {
+  cells: HeatmapCell[];
+  generatedAt: string; // ISO timestamp
+  ttlSeconds: number; // how long the tile can be trusted (offline cache)
+}
+
+/** Map viewport bounding box: [minLng, minLat, maxLng, maxLat]. */
+export type BBox = [number, number, number, number];

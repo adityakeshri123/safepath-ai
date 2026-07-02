@@ -33,3 +33,28 @@ table {
   border-collapse: collapse;
   width: 100%;
 }
+
+/* Two-column panel grid that collapses to one column on narrow viewports.
+   (Inline styles can't express media queries, so the layout lives here.) */
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.dashboard-grid > .span-full {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 800px) {
+  .dashboard-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Ensure the MapLibre canvas fills its container. */
+.maplibregl-map {
+  width: 100%;
+  height: 100%;
+}

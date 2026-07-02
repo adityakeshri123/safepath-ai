@@ -1,7 +1,7 @@
 // Risk color tokens — the single source of truth for risk semantics in the UI.
 // 🟢 low / 🟡 medium / 🔴 high. NEVER color-only: always pair with a text label.
 
-import type { RiskLevel } from './types';
+import type { HazardStatus, HazardType, RiskLevel } from './types';
 
 export const riskColors: Record<RiskLevel, string> = {
   low: '#2e7d32', // green
@@ -35,4 +35,31 @@ export function scoreToRiskLevel(score: number): RiskLevel {
   if (score >= 7) return 'high';
   if (score >= 4) return 'medium';
   return 'low';
+}
+
+/** Human-readable labels for the fixed hazard-type vocabulary. */
+export const hazardTypeLabels: Record<HazardType, string> = {
+  waterlogging: 'Waterlogging',
+  pothole: 'Pothole',
+  accident: 'Accident',
+  construction: 'Construction',
+  poor_visibility: 'Poor visibility',
+  other: 'Other',
+};
+
+/** Human-readable labels for hazard lifecycle status. */
+export const hazardStatusLabels: Record<HazardStatus, string> = {
+  active: 'Active',
+  resolved: 'Resolved',
+  dismissed: 'Dismissed',
+};
+
+/** Display label for a hazard type (falls back to the raw code if unknown). */
+export function hazardTypeLabel(type: HazardType): string {
+  return hazardTypeLabels[type] ?? type;
+}
+
+/** Display label for a hazard status. */
+export function hazardStatusLabel(status: HazardStatus): string {
+  return hazardStatusLabels[status] ?? status;
 }
