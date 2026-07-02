@@ -5,6 +5,10 @@
     <!-- Talks only to Spring /api/v1 over HTTPS (HTTP allowed to 10.0.2.2 in debug). -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Connectivity awareness (Phase 5 offline resilience): drives the offline banner
+         and flushes the queued hazard reports when the network comes back. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Location: driver-position marker + proximity trigger (Phase 2). Requested at
          runtime from MapScreen; drives the Fused Location updates in LocationProvider. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />

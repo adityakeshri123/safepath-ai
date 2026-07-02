@@ -85,7 +85,8 @@ interface SafePathApi {
     @POST("hazards/{id}/vote")
     suspend fun voteHazard(@Path("id") id: String): Hazard
 
-    // Offline queue for report/vote (Room) is a TODO — see RiskRepository.
+    // Offline behaviour (Room cache + report outbox) lives in RiskRepository — this
+    // interface stays a pure mirror of the wire contract.
 }
 
 /**

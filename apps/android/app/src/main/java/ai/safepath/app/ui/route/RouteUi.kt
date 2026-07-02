@@ -42,6 +42,9 @@ import androidx.compose.ui.window.DialogProperties
  * one selectable row per [RouteOption] with ETA, distance, cumulative risk, and a
  * "Recommended" badge on the backend-flagged route. Tapping a row selects it (the map
  * redraws that route's polyline). Colour is always paired with a text risk label.
+ *
+ * @param offlineNotice short caption shown when the routes were replayed from the offline
+ *   cache (Phase 5) instead of computed live; null when the response is fresh.
  */
 @Composable
 fun RouteComparisonCard(
@@ -51,6 +54,7 @@ fun RouteComparisonCard(
     onSelect: (RouteOption) -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
+    offlineNotice: String? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -79,9 +83,17 @@ fun RouteComparisonCard(
                 }
             }
 
+            if (offlineNotice != null) {
+                Text(
+                    text = offlineNotice,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
             if (routes.isEmpty() && !isLoading) {
                 Text(
-                    text = "No routes returned for this destination.",
+                    text = "No routes found for this destination.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

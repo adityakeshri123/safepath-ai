@@ -38,6 +38,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Warning
@@ -129,13 +130,16 @@ fun MapScreen(
     }
 
     // Stop location updates when the screen goes to the background (battery + privacy).
+    // On resume, also flush any hazard reports queued while offline (Phase 5).
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_STOP -> viewModel.stopLocationUpdates()
-                Lifecycle.Event.ON_START ->
+                Lifecycle.Event.ON_START -> {
                     if (hasLocationPermission) viewModel.startLocationUpdates()
+                    viewModel.syncPendingReports()
+                }
                 else -> Unit
             }
         }
@@ -215,6 +219,31 @@ fun MapScreen(
             )
         }
 
+        // --- Offline banner + queued-report indicator (Phase 5) ------------------
+        // Persistent while offline; also flags data replayed from an expired cache.
+        // Short, glanceable copy — the driver only needs "offline" and "saved data".
+        Column(
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val offlineText = when {
+                uiState.isOffline && uiState.showingStaleCache -> "Offline — showing saved data"
+                uiState.isOffline -> "Offline"
+                uiState.showingStaleCache -> "Showing saved data"
+                else -> null
+            }
+            offlineText?.let { OfflineBanner(text = it) }
+
+            if (uiState.pendingReportCount > 0) {
+                val count = uiState.pendingReportCount
+                StatusBanner(
+                    message = if (count == 1) "1 report queued — will sync when online"
+                    else "$count reports queued — will sync when online",
+                )
+            }
+        }
+
         // --- Action buttons: report hazard + "⚠ Why?" (score position) + mic ("Ask AI") ---
         Column(
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -256,6 +285,11 @@ fun MapScreen(
                 isLoading = uiState.route.isLoading,
                 onSelect = { viewModel.selectRoute(it) },
                 onClear = { viewModel.clearRoute() },
+                offlineNotice = if (uiState.route.fromCache) {
+                    "Offline — saved route from your last search"
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .padding(start = 12.dp, end = 92.dp, bottom = 16.dp),
@@ -267,6 +301,17 @@ fun MapScreen(
         transientStatus?.let { status ->
             StatusBanner(
                 message = status,
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
+            )
+        }
+
+        // Empty state: the load finished fine but this viewport has no risk data at all.
+        if (uiState.hasLoadedViewport && !uiState.isLoading &&
+            uiState.heatmapCells.isEmpty() && uiState.errorMessage == null &&
+            transientStatus == null
+        ) {
+            StatusBanner(
+                message = "No risk data for this area yet.",
                 modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
             )
         }
@@ -489,6 +534,37 @@ private fun LegendItem(color: Color, label: String, modifier: Modifier = Modifie
     }
 }
 
+/**
+ * High-contrast persistent offline banner (icon + words, never colour alone). Shown while
+ * the device has no validated connectivity and/or the map is drawn from an expired cache.
+ */
+@Composable
+private fun OfflineBanner(text: String, modifier: Modifier = Modifier) {
+    Row(
+        modifier = modifier
+            .background(
+                color = MaterialTheme.colorScheme.inverseSurface,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.CloudOff,
+            contentDescription = null, // the text next to it says "Offline"
+            tint = MaterialTheme.colorScheme.inverseOnSurface,
+            modifier = Modifier.size(16.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.inverseOnSurface,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
 @Composable
 private fun StatusBanner(message: String, modifier: Modifier = Modifier) {
     Text(
@@ -521,4 +597,7 @@ private fun ErrorBanner(message: String, modifier: Modifier = Modifier) {
 
 // Phase 3 (implemented): "Report a hazard" FAB → POST /api/v1/hazards, and the safer-route
 // flow (long-press → POST /api/v1/route/safe) drawing route polylines coloured by risk with
-// red high-risk sub-segments. Offline queue for reports/routes (Room) remains a TODO.
+// red high-risk sub-segments.
+// Phase 5 (implemented): offline resilience — Room-cached heatmap/routes replayed when the
+// network fails (offline banner + "saved data" indicators), hazard reports queued offline
+// and synced on reconnect/resume, and loading/empty/error states for every flow above.

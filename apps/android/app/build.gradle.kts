@@ -6,6 +6,8 @@ plugins {
     // Kotlin 2.0 Compose Compiler Gradle plugin (replaces the old
     // composeOptions { kotlinCompilerExtensionVersion } block).
     id("org.jetbrains.kotlin.plugin.compose")
+    // KSP for the Room annotation processor (Phase 5 offline cache).
+    id("com.google.devtools.ksp")
 }
 
 // --- Read secrets from local.properties (NOT committed to git) --------------
@@ -122,13 +124,13 @@ dependencies {
     // fire the spoken proximity warning as the driver approaches a high-risk cell.
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
-    // --- Phase 1 (offline cache) — ENABLE for offline-first risk tiles -------
-    // TODO(Phase 1): Room for offline-first risk-tile / route cache + queued hazards
-    //   (respect heatmap `ttlSeconds`). Also wire location permissions + the driver's
-    //   position marker on the map.
-    // implementation("androidx.room:room-runtime:2.6.1")
-    // implementation("androidx.room:room-ktx:2.6.1")
-    // ksp("androidx.room:room-compiler:2.6.1")  // (add the KSP plugin as well)
+    // --- Phase 5 (offline resilience) — Room offline cache — ENABLED ---------
+    // Caches heatmap cells (honouring the response's `ttlSeconds`), the last computed
+    // routes, and an outbox of hazard reports made offline (synced on reconnect using
+    // the contract's `clientId` for dedupe). See data/local/SafePathDatabase.kt.
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
 
     // --- Phase 2 (on-device Gemma + voice) — ENABLED for the "why?" feature --
     // MediaPipe LLM Inference to run Gemma 3 1B on-device. Gemma EXPLAINS the
