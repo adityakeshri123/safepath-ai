@@ -41,6 +41,20 @@ object H3Decoder {
             ?.also { centerCache[h3Index] = it }
     }
 
+    /**
+     * The H3 cell containing ([lat], [lng]) at resolution [res], plus its ring of
+     * immediate neighbours (k=1 grid disk). Empty if H3 failed to load. Used ONLY to key
+     * the canned demo explanation (Phase 6) — the app still never buckets points into
+     * cells for scoring (that stays the backend's job).
+     */
+    fun cellsAround(lat: Double, lng: Double, res: Int): List<String> {
+        val core = h3 ?: return emptyList()
+        return runCatching {
+            core.gridDisk(core.latLngToCellAddress(lat, lng, res), 1)
+        }.onFailure { Log.w(TAG, "Could not compute cells around ($lat, $lng)", it) }
+            .getOrDefault(emptyList())
+    }
+
     // Small memo cache — the same viewport cells are decoded on every location tick.
     private val centerCache = java.util.concurrent.ConcurrentHashMap<String, LatLng>()
 }

@@ -3,6 +3,8 @@ package ai.safepath.app.ui.map
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import ai.safepath.app.BuildConfig
+import ai.safepath.app.ai.ExplanationStore
 import ai.safepath.app.ai.GemmaExplainer
 import ai.safepath.app.data.ClientId
 import ai.safepath.app.data.Hazard
@@ -13,6 +15,7 @@ import ai.safepath.app.data.RiskRepository
 import ai.safepath.app.data.RouteOption
 import ai.safepath.app.data.RoutePreference
 import ai.safepath.app.data.ScoreResult
+import ai.safepath.app.location.DemoDriveSimulator
 import ai.safepath.app.location.LocationProvider
 import ai.safepath.app.network.ConnectivityObserver
 import ai.safepath.app.voice.VoiceController
@@ -56,6 +59,8 @@ data class MapUiState(
     val route: RouteUiState = RouteUiState(),
     /** Report-a-hazard state: dialog visibility, in-flight, and a transient result banner. */
     val report: ReportUiState = ReportUiState(),
+    /** True while the DEBUG-only scripted demo drive feeds positions instead of GPS (Phase 6). */
+    val isDemoMode: Boolean = false,
 )
 
 /**
@@ -120,6 +125,15 @@ data class ExplanationUiState(
  * queue flush ([syncPendingReports]) on reconnect / app resume. Offline, the explanation
  * path stays fully on-device: cached cell level + Gemma (or its template) + TTS.
  *
+ * Phase 6 (demo prep) adds two things:
+ *  - **Demo mode** ([setDemoMode], DEBUG builds only): swaps the Fused Location feed for
+ *    [DemoDriveSimulator]'s scripted drive so the proximity warning fires on cue on stage.
+ *    Everything downstream is untouched — the scripted fixes flow through the exact same
+ *    marker + [checkProximity] path as real GPS.
+ *  - **Instant explanations** ([ExplanationStore]): the last Gemma wording per cell (plus
+ *    one canned Silk Board demo entry) shows/speaks immediately, then live Gemma replaces
+ *    it. Wording only — scores always come live from the backend.
+ *
  * The app performs no scoring/routing/validation — the backend owns those; Gemma only
  * EXPLAINS the backend's score + factors.
  */
@@ -130,6 +144,8 @@ class MapViewModel @JvmOverloads constructor(
     private val voice: VoiceController = VoiceController(application.applicationContext),
     private val locationProvider: LocationProvider = LocationProvider(application.applicationContext),
     private val connectivity: ConnectivityObserver = ConnectivityObserver(application.applicationContext),
+    private val explanationStore: ExplanationStore = ExplanationStore(application.applicationContext),
+    private val demoDrive: DemoDriveSimulator = DemoDriveSimulator(),
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(MapUiState())
@@ -138,6 +154,7 @@ class MapViewModel @JvmOverloads constructor(
     // Track the in-flight viewport load so rapid camera changes cancel the stale request.
     private var loadJob: Job? = null
     private var locationJob: Job? = null
+    private var demoJob: Job? = null
     private var scoreJob: Job? = null
     private var routeJob: Job? = null
     private var reportJob: Job? = null
@@ -267,9 +284,11 @@ class MapViewModel @JvmOverloads constructor(
     /**
      * Begin observing the driver's location (call after location permission is granted).
      * Updates the marker and drives the proximity trigger. Idempotent — a second call
-     * replaces the previous subscription.
+     * replaces the previous subscription. No-op while demo mode is replaying the scripted
+     * drive (the two feeds must never run at once).
      */
     fun startLocationUpdates() {
+        if (_uiState.value.isDemoMode) return
         if (locationJob?.isActive == true) return
         locationJob = viewModelScope.launch {
             locationProvider.locationUpdates().collect { latLng ->
@@ -284,10 +303,48 @@ class MapViewModel @JvmOverloads constructor(
         locationJob = null
     }
 
+    // --- Demo mode (Phase 6, DEBUG builds only) --------------------------------
+
+    /**
+     * Toggle the scripted **demo drive** (Sony World Junction → Silk Board → beyond).
+     * DEBUG builds only — a release build no-ops, and the UI control never renders there.
+     *
+     * On: real GPS is stopped and [DemoDriveSimulator] feeds fixes into the *same*
+     * marker + [checkProximity] path, so the ≤[PROXIMITY_METERS] spoken warning fires
+     * naturally as the fake driver nears the Silk Board red zone. [warnedCells] is reset
+     * so the warning re-fires on every run; each start replays from the route's beginning.
+     *
+     * Off: the replay stops. The UI restarts real GPS (it owns the permission check).
+     */
+    fun setDemoMode(enabled: Boolean) {
+        if (!BuildConfig.DEBUG) return
+        if (enabled == _uiState.value.isDemoMode) return
+        if (enabled) {
+            stopLocationUpdates()
+            warnedCells.clear() // every demo run gets its warning again
+            _uiState.update { it.copy(isDemoMode = true) }
+            demoJob = viewModelScope.launch {
+                demoDrive.locationUpdates().collect { latLng ->
+                    _uiState.update { it.copy(driverLocation = latLng) }
+                    checkProximity(latLng)
+                }
+                // Route finished — the marker rests past Silk Board until toggled off.
+            }
+        } else {
+            demoJob?.cancel()
+            demoJob = null
+            _uiState.update { it.copy(isDemoMode = false) }
+        }
+    }
+
     /**
      * Proximity trigger: if the driver is within [PROXIMITY_METERS] of a HIGH-risk cell
      * they haven't been warned about yet, score that cell, speak a warning, and remember
      * it so we warn once per zone. Only the nearest un-warned high-risk cell fires.
+     *
+     * A cell with a cached/canned wording ([ExplanationStore]) is spoken instantly with
+     * zero generation latency (the on-stage guarantee); only the WORDING is cached — the
+     * cell's level/score on screen are still the backend's numbers.
      *
      * Works fully offline: if `/risk/score` is unreachable the warning falls back to the
      * (possibly cached) cell's own level/score, and Gemma + TTS are on-device anyway.
@@ -310,6 +367,13 @@ class MapViewModel @JvmOverloads constructor(
         // Fetch fresh factors from the backend, then speak Gemma's warning (no UI sheet —
         // the driver shouldn't look at the screen; this is the hands-free "wow").
         viewModelScope.launch {
+            // Instant path (Phase 6): a saved/canned wording for this cell speaks with no
+            // generation lag. The warning must land BEFORE the driver reaches the zone.
+            explanationStore.get(nearest.h3)?.let { cached ->
+                voice.speak(cached.text)
+                return@launch
+            }
+
             val result = runCatching {
                 repository.score(lat = center.latitude, lng = center.longitude, id = nearest.h3)
             }.getOrNull()
@@ -318,6 +382,7 @@ class MapViewModel @JvmOverloads constructor(
             val factors = result?.factorLabels() ?: emptyList()
             val score = result?.riskScore ?: nearest.riskScore
             val explanation = gemma.explain(score, level, factors)
+            explanationStore.save(nearest.h3, explanation) // Gemma wording only; no-op for template
             voice.speak(explanation.text)
         }
     }
@@ -330,6 +395,12 @@ class MapViewModel @JvmOverloads constructor(
      * on-device Gemma to explain the returned factors. Shows the result in the bottom
      * sheet and speaks it. [cellHint] pre-fills the sheet from already-known cell data so
      * it opens instantly while scoring/generation runs.
+     *
+     * Phase 6: if the cell already has a saved/canned wording ([ExplanationStore]), it
+     * fills the sheet AND is spoken immediately (the sheet is never blank on stage);
+     * live scoring + Gemma still run and their text replaces it when ready — silently,
+     * so one tap never speaks twice. A template result never overwrites a shown cached
+     * sentence (it would only lose polish); the backend's numbers always refresh.
      *
      * Offline this still produces a spoken/text explanation: scoring fails → we explain
      * the cached cell's own risk level via on-device Gemma (or its template) instead.
@@ -350,21 +421,55 @@ class MapViewModel @JvmOverloads constructor(
             )
         }
         scoreJob = viewModelScope.launch {
+            // Instant path (Phase 6): saved/canned wording for this cell — wording only,
+            // the numbers on the sheet stay the backend's.
+            val cached = explanationStore.get(cellHint?.h3)
+            if (cached != null) {
+                _uiState.update {
+                    it.copy(
+                        explanation = it.explanation?.copy(
+                            explanationText = cached.text,
+                            isGenerating = true, // live path still running below
+                            fromModel = cached.fromGemma,
+                        ),
+                    )
+                }
+                voice.speak(cached.text)
+            }
+
+            // Live path: backend score → on-device Gemma. Unchanged by the cache above.
             val result = runCatching {
                 repository.score(lat = point.latitude, lng = point.longitude, id = cellHint?.h3)
             }.getOrNull()
 
-            if (result == null) {
-                // Backend unreachable — still explain from the cell hint via Gemma/template.
-                val level = cellHint?.riskLevel ?: RiskLevel.UNKNOWN
-                val explanation = gemma.explain(cellHint?.riskScore ?: 0.0, level, emptyList())
-                publishExplanation(level, cellHint?.riskScore ?: 0.0, emptyList(), explanation)
-                return@launch
-            }
+            // Backend unreachable → explain the cell hint's own (possibly cached) numbers.
+            val level = result?.riskLevel ?: cellHint?.riskLevel ?: RiskLevel.UNKNOWN
+            val score = result?.riskScore ?: cellHint?.riskScore ?: 0.0
+            val factors = result?.factorLabels() ?: emptyList()
+            val explanation = gemma.explain(score, level, factors)
+            explanationStore.save(cellHint?.h3, explanation) // Gemma wording only
 
-            val factors = result.factorLabels()
-            val explanation = gemma.explain(result.riskScore, result.riskLevel, factors)
-            publishExplanation(result.riskLevel, result.riskScore, factors, explanation)
+            // Fresh Gemma text replaces the cached wording; a TEMPLATE never downgrades a
+            // cached/canned sentence already on screen.
+            val fresh = explanation.source == GemmaExplainer.Source.GEMMA
+            val text: String
+            val fromModel: Boolean
+            if (cached != null && !fresh) {
+                text = cached.text
+                fromModel = cached.fromGemma
+            } else {
+                text = explanation.text
+                fromModel = fresh
+            }
+            publishExplanation(
+                level = level,
+                score = score,
+                factors = factors,
+                text = text,
+                fromModel = fromModel,
+                // The cached wording was already spoken above — never speak twice per tap.
+                speak = cached == null,
+            )
         }
     }
 
@@ -372,7 +477,9 @@ class MapViewModel @JvmOverloads constructor(
         level: RiskLevel,
         score: Double,
         factors: List<String>,
-        explanation: GemmaExplainer.Explanation,
+        text: String,
+        fromModel: Boolean,
+        speak: Boolean = true,
     ) {
         _uiState.update {
             it.copy(
@@ -381,13 +488,13 @@ class MapViewModel @JvmOverloads constructor(
                     riskLevel = level,
                     riskScore = score,
                     factors = factors,
-                    explanationText = explanation.text,
+                    explanationText = text,
                     isGenerating = false,
-                    fromModel = explanation.source == GemmaExplainer.Source.GEMMA,
+                    fromModel = fromModel,
                 ),
             )
         }
-        voice.speak(explanation.text)
+        if (speak) voice.speak(text)
     }
 
     /** Dismiss the explanation bottom sheet and stop any active speech. */
