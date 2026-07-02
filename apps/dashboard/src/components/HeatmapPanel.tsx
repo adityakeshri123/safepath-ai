@@ -39,15 +39,16 @@ export function HeatmapPanel() {
     [],
   );
 
-  if (state.status === 'loading') return <PanelLoading label="Loading heatmap…" />;
+  if (state.status === 'loading') {
+    return <PanelLoading blockHeight={280} rows={3} label="Loading heatmap" />;
+  }
   if (state.status === 'error') {
-    // The map can't help without data — surface the error and still show the
-    // note so the operator knows the panel is degraded, not broken.
     return (
-      <div>
-        <PanelError message={state.message} />
-        <DegradedNote reason="Risk grid data is unavailable right now." />
-      </div>
+      <PanelError
+        title="Couldn't load the risk grid."
+        message={state.message}
+        onRetry={state.reload}
+      />
     );
   }
 
@@ -132,7 +133,12 @@ function HeatmapBody({ data }: { data: HeatmapResponse }) {
   }, [data]);
 
   if (data.cells.length === 0) {
-    return <PanelEmpty label="No risk cells returned for this viewport." />;
+    return (
+      <PanelEmpty
+        label="No risk cells in this viewport."
+        detail="The grid fills in once the risk engine has scored this area."
+      />
+    );
   }
 
   return (

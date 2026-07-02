@@ -23,7 +23,12 @@ const RISK_MAX = 10;
  */
 export function RiskTrendChart({ trend }: RiskTrendChartProps) {
   if (trend.length === 0) {
-    return <PanelEmpty label="No trend data for the selected range." />;
+    return (
+      <PanelEmpty
+        label="No trend data for the selected range."
+        detail="Daily averages appear once risk history builds up."
+      />
+    );
   }
 
   const plotW = VIEW_W - PAD.left - PAD.right;

@@ -11,7 +11,12 @@ interface BlackSpotsTableProps {
 /** Ranked table of the highest-risk locations (name, risk badge, accidents). */
 export function BlackSpotsTable({ spots }: BlackSpotsTableProps) {
   if (spots.length === 0) {
-    return <PanelEmpty label="No black spots reported for this region." />;
+    return (
+      <PanelEmpty
+        label="No black spots for this region yet."
+        detail="High-risk locations will appear here as accident data is analyzed."
+      />
+    );
   }
 
   // Rank by risk score descending so the worst locations sit at the top.

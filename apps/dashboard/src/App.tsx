@@ -15,6 +15,11 @@ import { HazardTriageQueue } from './components/HazardTriageQueue';
 import { HeatmapPanel } from './components/HeatmapPanel';
 import { Panel, PanelError, PanelLoading } from './components/Panel';
 
+// KPIs and the hazard queue poll so a newly filed hazard shows up live during
+// the demo without a manual reload.
+const REFRESH_MS = 30_000;
+const REFRESH_SECONDS = REFRESH_MS / 1000;
+
 export default function App() {
   // Each data source loads independently so one failing panel never blanks the
   // rest of the dashboard.
@@ -22,12 +27,19 @@ export default function App() {
     () => getDashboardSummary(),
     'Failed to load dashboard summary',
     [],
+    { refreshMs: REFRESH_MS },
   );
   const hazards = useAsync<HazardListResponse>(
     () => getDashboardHazards('active'),
     'Failed to load hazards',
     [],
+    { refreshMs: REFRESH_MS },
   );
+
+  const hazardsHint =
+    hazards.status === 'ready' && hazards.lastUpdatedAt != null
+      ? `Active reports · updated ${formatClock(hazards.lastUpdatedAt)}`
+      : 'Active reports';
 
   return (
     <div style={styles.app}>
@@ -35,35 +47,61 @@ export default function App() {
 
       {summary.status === 'loading' && <KpiRowLoading />}
       {summary.status === 'error' && (
-        <div style={styles.kpiErrorRow}>
-          <div style={styles.panelInline}>
-            <PanelError message={summary.message} />
-            <p style={styles.muted}>
-              Is the backend running at the configured API base URL? Set{' '}
-              <code>VITE_API_BASE_URL</code> in <code>.env</code> if needed.
-            </p>
-          </div>
+        <div style={styles.panelInline}>
+          <PanelError
+            title="Couldn't load key metrics."
+            message={summary.message}
+            onRetry={summary.reload}
+          />
+          <p style={styles.muted}>
+            Is the backend running at the configured API base URL? Set{' '}
+            <code>VITE_API_BASE_URL</code> in <code>.env</code> if needed.
+          </p>
         </div>
       )}
       {summary.status === 'ready' && (
-        <KpiRow
-          totalHighRiskSegments={summary.data.totalHighRiskSegments}
-          activeHazards={summary.data.activeHazards}
-        />
+        <div style={styles.kpiBlock}>
+          <KpiRow
+            totalHighRiskSegments={summary.data.totalHighRiskSegments}
+            activeHazards={summary.data.activeHazards}
+          />
+          {summary.lastUpdatedAt != null && (
+            <p style={styles.updatedAt}>
+              Updated {formatClock(summary.lastUpdatedAt)} · auto-refreshes
+              every {REFRESH_SECONDS}s
+            </p>
+          )}
+        </div>
       )}
 
       <div className="dashboard-grid">
         <Panel title="Top black spots" hint="Ranked by risk score">
-          {summary.status === 'loading' && <PanelLoading />}
-          {summary.status === 'error' && <PanelError message={summary.message} />}
+          {summary.status === 'loading' && (
+            <PanelLoading rows={5} label="Loading black spots" />
+          )}
+          {summary.status === 'error' && (
+            <PanelError
+              title="Couldn't load black spots."
+              message={summary.message}
+              onRetry={summary.reload}
+            />
+          )}
           {summary.status === 'ready' && (
             <BlackSpotsTable spots={summary.data.topBlackSpots} />
           )}
         </Panel>
 
-        <Panel title="Hazard triage queue" hint="Active reports">
-          {hazards.status === 'loading' && <PanelLoading />}
-          {hazards.status === 'error' && <PanelError message={hazards.message} />}
+        <Panel title="Hazard triage queue" hint={hazardsHint}>
+          {hazards.status === 'loading' && (
+            <PanelLoading rows={5} label="Loading hazard queue" />
+          )}
+          {hazards.status === 'error' && (
+            <PanelError
+              title="Couldn't load the hazard queue."
+              message={hazards.message}
+              onRetry={hazards.reload}
+            />
+          )}
           {hazards.status === 'ready' && (
             <HazardTriageQueue hazards={hazards.data.hazards} />
           )}
@@ -75,14 +113,22 @@ export default function App() {
           className="span-full"
           style={trendChartMinHeight}
         >
-          {summary.status === 'loading' && <PanelLoading />}
-          {summary.status === 'error' && <PanelError message={summary.message} />}
+          {summary.status === 'loading' && (
+            <PanelLoading blockHeight={160} rows={1} label="Loading risk trend" />
+          )}
+          {summary.status === 'error' && (
+            <PanelError
+              title="Couldn't load the risk trend."
+              message={summary.message}
+              onRetry={summary.reload}
+            />
+          )}
           {summary.status === 'ready' && (
             <RiskTrendChart trend={summary.data.trend} />
           )}
         </Panel>
 
-        <Panel title="City risk heatmap" hint="H3 grid · MapLibre" className="span-full">
+        <Panel title="City risk heatmap" hint="Risk-scored grid cells" className="span-full">
           <HeatmapPanel />
         </Panel>
       </div>
@@ -94,7 +140,7 @@ function Header() {
   return (
     <header style={styles.header}>
       <div>
-        <h1 style={styles.title}>SafePath AI · Authority Dashboard</h1>
+        <h1 style={styles.title}>SafePath AI — Authority Dashboard</h1>
         <p style={styles.subtitle}>
           City road-risk overview — where to act, right now.
         </p>
@@ -116,6 +162,11 @@ function RiskLegend() {
       ))}
     </div>
   );
+}
+
+/** Short local wall-clock time, e.g. "21:30:05" — for "last updated" copy. */
+function formatClock(d: Date): string {
+  return d.toLocaleTimeString();
 }
 
 const styles: Record<string, CSSProperties> = {
@@ -140,7 +191,13 @@ const styles: Record<string, CSSProperties> = {
   subtitle: { margin: '6px 0 0', color: 'var(--text-muted)', fontSize: 14 },
   legend: { display: 'flex', gap: 16, alignItems: 'center', fontSize: 13 },
   legendItem: { display: 'inline-flex', alignItems: 'center' },
-  kpiErrorRow: { display: 'block' },
+  kpiBlock: { display: 'flex', flexDirection: 'column', gap: 6 },
+  updatedAt: {
+    margin: 0,
+    color: 'var(--text-muted)',
+    fontSize: 12,
+    textAlign: 'right',
+  },
   panelInline: {
     background: 'var(--panel)',
     border: '1px solid var(--panel-border)',
