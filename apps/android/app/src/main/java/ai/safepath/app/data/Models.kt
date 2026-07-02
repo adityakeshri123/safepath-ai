@@ -121,8 +121,8 @@ fun factorLabel(code: String?): String = when (code?.trim()?.lowercase()) {
 /**
  * Response of `GET /api/v1/risk/heatmap?bbox=...&time=...`.
  *
- * `ttlSeconds` tells the app how long to trust a cached tile offline
- * (TODO(Phase 1): honour this once the Room cache lands).
+ * `ttlSeconds` tells the app how long to trust a cached tile offline — honoured by the
+ * Phase 5 Room cache (see `data/local/HeatmapCellDao.kt`), anchored at `generatedAt`.
  */
 data class HeatmapResponse(
     @SerializedName("cells") val cells: List<HeatmapCell> = emptyList(),

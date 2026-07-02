@@ -29,7 +29,12 @@ export function KpiRow({ totalHighRiskSegments, activeHazards }: KpiRowProps) {
 /** Skeleton KPI row shown while the summary is loading. */
 export function KpiRowLoading() {
   return (
-    <section style={kpiStyles.row} aria-label="Key metrics loading">
+    <section
+      style={kpiStyles.row}
+      role="status"
+      aria-live="polite"
+      aria-label="Key metrics loading"
+    >
       <KpiCardShell accent={riskColor('high')} />
       <KpiCardShell accent={riskColor('medium')} />
     </section>
@@ -59,8 +64,12 @@ function KpiCard({
 function KpiCardShell({ accent }: { accent: string }) {
   return (
     <div style={{ ...kpiStyles.card, borderLeft: `4px solid ${accent}` }}>
-      <div style={{ ...kpiStyles.value, color: 'var(--text-muted)' }}>—</div>
-      <div style={kpiStyles.label}>Loading…</div>
+      <div className="skeleton" style={{ height: 34, width: 88 }} />
+      <div className="skeleton" style={{ height: 14, width: 150, marginTop: 8 }} />
+      <div
+        className="skeleton"
+        style={{ height: 12, width: 210, maxWidth: '100%', marginTop: 6 }}
+      />
     </div>
   );
 }

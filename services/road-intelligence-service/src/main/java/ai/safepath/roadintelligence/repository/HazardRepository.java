@@ -1,7 +1,9 @@
 package ai.safepath.roadintelligence.repository;
 
+import ai.safepath.roadintelligence.domain.HazardType;
 import ai.safepath.roadintelligence.dto.Hazard;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,8 +16,31 @@ import java.util.Optional;
  */
 public interface HazardRepository {
 
-    /** Persist a new hazard and return it (with its generated id). */
-    Hazard save(Hazard hazard);
+    /**
+     * A new hazard report to persist. Internal creation shape (not an API DTO): the datastore
+     * assigns the id, status ({@code active}) and initial votes ({@code 0}).
+     *
+     * @param reportedAt when the report was made; {@code null} means "now"
+     * @param clientId   reporting device id, kept for offline-sync dedupe (nullable)
+     */
+    record NewHazard(
+            double lat,
+            double lng,
+            HazardType type,
+            String description,
+            OffsetDateTime reportedAt,
+            String clientId
+    ) {
+    }
+
+    /** Persist a new hazard report and return the stored hazard (with its generated id). */
+    Hazard create(NewHazard report);
+
+    /**
+     * Offline-sync dedupe lookup: the hazard previously created from the same report, identified
+     * by the ({@code clientId}, {@code reportedAt}, {@code type}) key. Empty when none exists.
+     */
+    Optional<Hazard> findByClientKey(String clientId, OffsetDateTime reportedAt, HazardType type);
 
     /** All active hazards. */
     List<Hazard> findAll();

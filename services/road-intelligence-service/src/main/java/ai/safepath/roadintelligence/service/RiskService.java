@@ -217,10 +217,14 @@ public class RiskService {
     /**
      * Risk grid for the current map viewport, served from precomputed tiles.
      *
+     * <p>A malformed bbox is rejected with a {@code 400} (via {@link GeoUtils#parseBboxStrict})
+     * rather than silently returning the whole grid; an absent bbox still means "everything".</p>
+     *
      * @param bbox {minLng},{minLat},{maxLng},{maxLat}
      * @param time ISO timestamp of the viewport (optional)
      */
     public HeatmapResponse heatmap(String bbox, String time) {
+        GeoUtils.parseBboxStrict(bbox); // validate up front: present-but-malformed → 400
         return new HeatmapResponse(
                 precomputedRiskRepository.findViewportCells(bbox, time),
                 OffsetDateTime.now().toString(),

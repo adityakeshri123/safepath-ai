@@ -8,4 +8,7 @@ plugins {
     id("org.jetbrains.kotlin.android") version "2.0.20" apply false
     // Compose Compiler plugin (moved into the Kotlin repo as of Kotlin 2.0).
     id("org.jetbrains.kotlin.plugin.compose") version "2.0.20" apply false
+    // Kotlin Symbol Processing — required by the Room compiler (Phase 5 offline cache).
+    // The version prefix MUST match the Kotlin version above (2.0.20).
+    id("com.google.devtools.ksp") version "2.0.20-1.0.25" apply false
 }

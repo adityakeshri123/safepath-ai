@@ -13,6 +13,20 @@ On a fresh Postgres volume, `db/init.sql` creates the tables, then the backend s
 CSVs into Postgres on startup **if the tables are empty** (idempotent). So:
 `docker compose up` on any machine → identical black_spot / road_segment / precomputed_risk.
 
+## Demo hazards (seeded in code, not CSV)
+Besides the CSVs, the backend's `DataSeeder` inserts **7 curated demo `hazard` rows** on
+startup **iff the hazard table is empty** (idempotent — restarts and a persisted `pgdata`
+volume never duplicate them). This keeps the dashboard triage queue and the app's hazard
+markers populated on a fresh checkout.
+
+Content is deterministic — fixed types, descriptions, votes, and coordinates placed ~50 m
+from seeded black spots (Silk Board, Kadubeesanahalli/Bellandur ORR, Marathahalli, Ecospace,
+HSR Agara, Koramangala Sony World, Electronic City), i.e. within the 150 m radius where
+active hazards merge into `/risk/score`. All rows carry `client_id = 'seed-demo'`. Only
+`reported_at` is relative: computed at seed time as *now − 20 min … now − 6 h* so the reports
+always look fresh. To drop them, delete rows with `client_id = 'seed-demo'`; they reseed only
+when the table is empty again.
+
 ## Regenerating
 ```
 docker compose run --rm ai-service python -m training.export_seed   # rewrites these CSVs

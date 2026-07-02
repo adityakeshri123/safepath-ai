@@ -15,7 +15,13 @@ interface HazardTriageQueueProps {
  */
 export function HazardTriageQueue({ hazards }: HazardTriageQueueProps) {
   if (hazards.length === 0) {
-    return <PanelEmpty label="No active hazards in the queue. All clear." />;
+    return (
+      <PanelEmpty
+        icon="check"
+        label="No active hazards — all clear."
+        detail="New community reports will appear here automatically."
+      />
+    );
   }
 
   const ordered = [...hazards].sort((a, b) => b.votes - a.votes);
