@@ -99,6 +99,9 @@ CREATE OR REPLACE TRIGGER trg_hazard_updated_at           BEFORE UPDATE ON hazar
 CREATE OR REPLACE TRIGGER trg_accident_updated_at         BEFORE UPDATE ON accident         FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 CREATE INDEX IF NOT EXISTS idx_hazard_status     ON hazard(status);
+-- Offline-sync dedupe lookup: POST /hazards treats the same (client_id, reported_at, type)
+-- as the same report (retries after a half-failed request must not duplicate).
+CREATE INDEX IF NOT EXISTS idx_hazard_dedupe     ON hazard(client_id, reported_at, type);
 CREATE INDEX IF NOT EXISTS idx_precomputed_time  ON precomputed_risk(time_bucket);
 CREATE INDEX IF NOT EXISTS idx_segment_corridor  ON road_segment(corridor);
 CREATE INDEX IF NOT EXISTS idx_accident_occurred ON accident(occurred_at);

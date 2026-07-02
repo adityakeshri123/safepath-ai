@@ -47,9 +47,10 @@ public class HazardEntity {
     @Column(name = "lng", nullable = false)
     private double lng;
 
-    // DB default now(); managed by the DB so it stays consistent with created_at.
-    @Generated(event = {EventType.INSERT})
-    @Column(name = "reported_at", insertable = false, updatable = false)
+    // Set by the app on insert (the repository defaults it to "now" when the report carries no
+    // timestamp). Part of the offline-sync dedupe key (client_id, reported_at, type), so it must
+    // be app-settable — the DB DEFAULT now() only covers raw SQL inserts.
+    @Column(name = "reported_at", nullable = false, updatable = false)
     private OffsetDateTime reportedAt;
 
     @Column(name = "client_id")
@@ -125,6 +126,10 @@ public class HazardEntity {
 
     public OffsetDateTime getReportedAt() {
         return reportedAt;
+    }
+
+    public void setReportedAt(OffsetDateTime reportedAt) {
+        this.reportedAt = reportedAt;
     }
 
     public String getClientId() {

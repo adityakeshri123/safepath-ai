@@ -5,7 +5,9 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -17,6 +19,10 @@ import java.util.UUID;
 public interface HazardJpaRepository extends JpaRepository<HazardEntity, UUID> {
 
     List<HazardEntity> findByStatusIgnoreCase(String status);
+
+    /** Offline-sync dedupe lookup on the (client_id, reported_at, type) key. */
+    Optional<HazardEntity> findFirstByClientIdAndReportedAtAndType(
+            String clientId, OffsetDateTime reportedAt, String type);
 
     long countByStatusIgnoreCase(String status);
 

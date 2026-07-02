@@ -22,6 +22,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,7 +30,8 @@ import java.util.Map;
 
 /**
  * Seeds the durable synthetic/curated tables ({@code black_spot}, {@code road_segment},
- * {@code precomputed_risk}) from committed CSVs on first run, plus a few demo hazards.
+ * {@code precomputed_risk}) from committed CSVs on first run, plus a curated set of demo
+ * hazards on recognisable Bengaluru corridors (see {@link #seedDemoHazards()}).
  *
  * <p><b>Idempotent:</b> each table is loaded only when it is empty, so restarts (and a persisted
  * {@code pgdata} volume) never duplicate rows. CSVs live under {@code SEED_DIR} (default
@@ -170,20 +172,54 @@ public class DataSeeder implements CommandLineRunner {
     }
 
     // ------------------------------------------------------------------- hazards
-    /** Seed a few demo hazards so the mock/demo has live community data on a fresh volume. */
+    /** Fixed client id stamped on seeded hazards so they are recognisable (and deletable). */
+    private static final String SEED_CLIENT_ID = "seed-demo";
+
+    /**
+     * Seed curated demo hazards so a fresh checkout demos well: the dashboard triage queue and
+     * the app's hazard markers are populated without anyone filing a report first.
+     *
+     * <p><b>Idempotent:</b> inserted only when the {@code hazard} table is empty. Content is
+     * deterministic (fixed types/descriptions/votes/coords, {@code clientId=seed-demo}) except
+     * {@code reportedAt}, which is computed relative to "now" (20&nbsp;min – 6&nbsp;h ago) so the
+     * reports always look fresh. Each hazard sits ~50&nbsp;m from a seeded {@code black_spot} /
+     * {@code road_segment} row — within the 150&nbsp;m merge radius, so it sensibly bumps
+     * {@code /risk/score} at that corridor (see RiskService). See db/seed/README.md.</p>
+     */
     private void seedDemoHazards() {
         if (hazardRepo.count() > 0) {
+            log.info("hazard already populated ({} rows); skipping demo hazards.", hazardRepo.count());
             return;
         }
-        hazardRepo.saveAll(List.of(
-                demoHazard("waterlogging", "Waterlogging near underpass", 4, 12.97, 77.59),
-                demoHazard("pothole", "Deep pothole in the left lane", 2, 12.9352, 77.6245),
-                demoHazard("construction", "Lane closed for construction", 7, 12.9121, 77.6446)));
-        log.info("Seeded 3 demo hazard rows.");
+        OffsetDateTime now = OffsetDateTime.now();
+        List<HazardEntity> demo = List.of(
+                // Silk Board Junction (bs_silk_board_orr_00: 12.9172, 77.6238)
+                demoHazard("waterlogging", "Knee-deep waterlogging under the Silk Board flyover",
+                        6, 12.9169, 77.6242, now.minusMinutes(20)),
+                // Kadubeesanahalli ORR, Bellandur (bs_bellandur_orr_02: 12.926, 77.6762)
+                demoHazard("accident", "Two-wheeler collision near Kadubeesanahalli underpass; debris on the road",
+                        8, 12.9263, 77.6759, now.minusMinutes(35)),
+                // Marathahalli Bridge (bs_marathahalli_01: 12.956, 77.701)
+                demoHazard("pothole", "Deep pothole on the Marathahalli bridge approach, left lane",
+                        3, 12.9557, 77.7006, now.minusMinutes(50)),
+                // Bellandur Ecospace ORR (bs_bellandur_orr_03: 12.935, 77.697)
+                demoHazard("construction", "ORR service road lane closed by metro construction barricades near Ecospace",
+                        5, 12.9354, 77.6966, now.minusHours(2)),
+                // HSR Layout Agara Junction (bs_hsr_layout_06: 12.9121, 77.6446)
+                demoHazard("waterlogging", "Water pooling across Agara junction after rain; traffic crawling",
+                        5, 12.9124, 77.6449, now.minusHours(3)),
+                // Koramangala Sony World Junction (bs_koramangala_08: 12.9352, 77.6245)
+                demoHazard("pothole", "Cluster of potholes at the Sony World signal, Koramangala",
+                        2, 12.9355, 77.6248, now.minusHours(4)),
+                // Electronic City Hosur Rd (bs_electronic_city_04: 12.8452, 77.6602)
+                demoHazard("poor_visibility", "Streetlights out on the Hosur Road stretch at Electronic City",
+                        4, 12.8455, 77.6605, now.minusHours(6)));
+        hazardRepo.saveAll(demo);
+        log.info("Seeded {} demo hazard rows (clientId='{}').", demo.size(), SEED_CLIENT_ID);
     }
 
     private static HazardEntity demoHazard(String type, String description, int votes,
-                                           double lat, double lng) {
+                                           double lat, double lng, OffsetDateTime reportedAt) {
         HazardEntity e = new HazardEntity();
         e.setType(type);
         e.setStatus("active");
@@ -191,6 +227,8 @@ public class DataSeeder implements CommandLineRunner {
         e.setVotes(votes);
         e.setLat(lat);
         e.setLng(lng);
+        e.setReportedAt(reportedAt);
+        e.setClientId(SEED_CLIENT_ID);
         return e;
     }
 

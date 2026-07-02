@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -31,16 +32,27 @@ public class JpaHazardRepository implements HazardRepository {
 
     @Override
     @Transactional
-    public Hazard save(Hazard hazard) {
+    public Hazard create(NewHazard report) {
         HazardEntity entity = new HazardEntity();
         // Let Hibernate generate the UUID (compatible with the DB uuid default).
-        entity.setType(hazard.type() != null ? hazard.type().json() : HazardType.OTHER.json());
-        entity.setStatus(hazard.status() != null ? hazard.status() : "active");
-        entity.setVotes(hazard.votes());
-        entity.setLat(hazard.lat());
-        entity.setLng(hazard.lng());
+        entity.setType(report.type() != null ? report.type().json() : HazardType.OTHER.json());
+        entity.setDescription(report.description());
+        entity.setStatus("active");
+        entity.setVotes(0);
+        entity.setLat(report.lat());
+        entity.setLng(report.lng());
+        entity.setReportedAt(report.reportedAt() != null ? report.reportedAt() : OffsetDateTime.now());
+        entity.setClientId(report.clientId());
         HazardEntity saved = jpa.save(entity);
         return toDto(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Optional<Hazard> findByClientKey(String clientId, OffsetDateTime reportedAt, HazardType type) {
+        String typeJson = (type != null ? type : HazardType.OTHER).json();
+        return jpa.findFirstByClientIdAndReportedAtAndType(clientId, reportedAt, typeJson)
+                .map(JpaHazardRepository::toDto);
     }
 
     @Override

@@ -82,4 +82,22 @@ public final class GeoUtils {
             return Optional.empty();
         }
     }
+
+    /**
+     * Strict variant of {@link #parseBbox} for request validation: an absent/blank bbox still
+     * yields {@link Optional#empty()} (callers fall back to "list everything"), but a bbox that is
+     * <i>present yet malformed</i> throws {@link IllegalArgumentException} — mapped to a clean
+     * {@code 400} by the global exception handler — instead of being silently ignored.
+     *
+     * @param bbox the raw {@code minLng,minLat,maxLng,maxLat} query-string value (may be null)
+     * @return the parsed {@link Bbox}, or empty when the parameter was not supplied
+     * @throws IllegalArgumentException when the supplied bbox is not four comma-separated numbers
+     */
+    public static Optional<Bbox> parseBboxStrict(String bbox) {
+        if (bbox == null || bbox.isBlank()) {
+            return Optional.empty();
+        }
+        return Optional.of(parseBbox(bbox).orElseThrow(() -> new IllegalArgumentException(
+                "bbox must be 'minLng,minLat,maxLng,maxLat' (four comma-separated numbers), got: " + bbox)));
+    }
 }
