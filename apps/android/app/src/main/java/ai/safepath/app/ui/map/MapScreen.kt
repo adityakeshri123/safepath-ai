@@ -15,46 +15,73 @@ import ai.safepath.app.ui.theme.RiskGreen
 import ai.safepath.app.ui.theme.RiskRed
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.DirectionsCar
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.ReportProblem
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -62,15 +89,21 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.google.android.gms.maps.CameraUpdateFactory
+import com.google.android.gms.maps.model.BitmapDescriptor
+import com.google.android.gms.maps.model.BitmapDescriptorFactory
 import com.google.android.gms.maps.model.CameraPosition
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.compose.Circle
 import com.google.maps.android.compose.GoogleMap
 import com.google.maps.android.compose.MapProperties
 import com.google.maps.android.compose.Marker
+import com.google.maps.android.compose.MarkerState
 import com.google.maps.android.compose.Polyline
 import com.google.maps.android.compose.rememberCameraPositionState
 import com.google.maps.android.compose.rememberMarkerState
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Bengaluru — centred on the Silk Board junction corridor (a real black spot),
@@ -78,6 +111,10 @@ import com.google.maps.android.compose.rememberMarkerState
  */
 private val SILK_BOARD = LatLng(12.9172, 77.6228)
 private const val DEFAULT_ZOOM = 12f
+
+/** Camera zoom + per-fix animation length while following the scripted demo drive. */
+private const val DEMO_FOLLOW_ZOOM = 15f
+private const val DEMO_FOLLOW_ANIMATION_MS = 700
 
 /**
  * Radius (metres) of each heatmap cell circle. The backend heatmap is an H3 grid; we
@@ -111,6 +148,7 @@ fun MapScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     val cameraPositionState = rememberCameraPositionState {
         position = CameraPosition.fromLatLngZoom(SILK_BOARD, DEFAULT_ZOOM)
@@ -173,14 +211,66 @@ fun MapScreen(
         }
     }
 
+    // Bring a newly set destination (search or long-press) into view.
+    LaunchedEffect(uiState.route.destination) {
+        uiState.route.destination?.let { dest ->
+            cameraPositionState.animate(CameraUpdateFactory.newLatLngZoom(dest, 14f))
+        }
+    }
+
+    // Demo drive: keep the camera on the scripted driver so the whole run is visible.
+    LaunchedEffect(uiState.isDemoMode, uiState.driverLocation) {
+        if (uiState.isDemoMode) {
+            uiState.driverLocation?.let { loc ->
+                cameraPositionState.animate(
+                    CameraUpdateFactory.newLatLngZoom(loc, DEMO_FOLLOW_ZOOM),
+                    DEMO_FOLLOW_ANIMATION_MS,
+                )
+            }
+        }
+    }
+
     Box(modifier = modifier.fillMaxSize()) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
             cameraPositionState = cameraPositionState,
             properties = MapProperties(isMyLocationEnabled = hasLocationPermission),
+            // Keep Google's built-in controls (my-location, compass) clear of the search bar.
+            contentPadding = PaddingValues(top = 72.dp),
+            // No GPS fix yet → recentre on the demo corridor instead of wherever the
+            // platform last thought the device was (e.g. an emulator's default US location).
+            onMyLocationButtonClick = {
+                if (uiState.driverLocation == null) {
+                    scope.launch {
+                        cameraPositionState.animate(
+                            CameraUpdateFactory.newLatLngZoom(SILK_BOARD, DEFAULT_ZOOM),
+                        )
+                    }
+                    true
+                } else {
+                    false // real fix available — let the map centre on it as usual
+                }
+            },
             // Long-press anywhere to set a destination → request safer routes.
             onMapLongClick = { latLng -> viewModel.requestRoute(latLng) },
+            // Plain taps pick the demo drive's start/end while demo setup is active.
+            onMapClick = { latLng -> viewModel.onMapTap(latLng) },
+            // First load: the camera never "moves" on a fresh launch, so fetch the
+            // viewport's risk data as soon as the map is actually laid out.
+            onMapLoaded = {
+                cameraPositionState.projection?.visibleRegion?.latLngBounds
+                    ?.let(viewModel::loadViewport)
+            },
         ) {
+            // The demo drive's road (backend route between the picked start/end),
+            // highlighted so the audience can see the corridor being travelled.
+            if (uiState.demoPath.size >= 2) {
+                Polyline(
+                    points = uiState.demoPath,
+                    color = Color(0xFF1A73E8), // Google-blue "current drive" line
+                    width = RouteRendering.ROUTE_WIDTH,
+                )
+            }
             // Risk heatmap: one translucent circle per H3 cell. Tapping a HIGH-risk cell
             // triggers the score → Gemma explanation flow.
             uiState.heatmapCells.forEach { cell ->
@@ -203,42 +293,94 @@ fun MapScreen(
 
             // Driver-position marker (blue dot is also drawn by isMyLocationEnabled; this
             // adds an explicit labelled marker used by the proximity + "Why?" features).
+            // During a demo run it becomes a rotating arrow that travels the route.
+            // MarkerState ignores later `position =` args, so assign explicitly each frame.
             uiState.driverLocation?.let { loc ->
-                Marker(
-                    state = rememberMarkerState(position = loc),
-                    title = "You",
-                    snippet = "Driver position",
-                )
+                val driverMarkerState = remember { MarkerState(loc) }
+                driverMarkerState.position = loc
+                if (uiState.isDemoMode) {
+                    val arrowIcon = remember { demoArrowIcon() }
+                    Marker(
+                        state = driverMarkerState,
+                        icon = arrowIcon,
+                        rotation = uiState.driverBearing,
+                        flat = true, // rotate with the map, like a navigation arrow
+                        anchor = Offset(0.5f, 0.5f),
+                        title = "Demo drive",
+                    )
+                } else {
+                    Marker(
+                        state = driverMarkerState,
+                        title = "You",
+                        snippet = "Driver position",
+                    )
+                }
             }
         }
 
+        // "Where to?" — type a destination instead of long-pressing the map.
+        DestinationSearchBar(
+            suggestions = uiState.searchSuggestions,
+            onQueryChange = { viewModel.onSearchQueryChanged(it) },
+            onSearch = { viewModel.searchDestination(it) },
+            onPick = { viewModel.selectSuggestion(it) },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+
+        // Movable + collapsible legend: drag it anywhere, tap the header to fold it away.
+        var legendOffset by remember { mutableStateOf(Offset.Zero) }
+        var legendExpanded by rememberSaveable { mutableStateOf(true) }
         RiskLegendOverlay(
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            expanded = legendExpanded,
+            onToggle = { legendExpanded = !legendExpanded },
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset { IntOffset(legendOffset.x.roundToInt(), legendOffset.y.roundToInt()) }
+                .padding(top = 80.dp, start = 12.dp)
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        legendOffset += dragAmount
+                    }
+                },
         )
 
         if (uiState.isLoading) {
             CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp).size(28.dp),
+                modifier = Modifier.align(Alignment.TopEnd)
+                    .padding(top = 84.dp, end = 16.dp).size(28.dp),
             )
         }
 
-        // DEBUG-only demo drive toggle (Phase 6): one tap replays the scripted route
-        // (Sony World Junction → Silk Board → beyond) instead of real GPS so the spoken
-        // proximity warning fires on cue on stage; one tap stops. Never built into the
-        // release UI.
+        // DEBUG-only demo drive (Phase 6): tap once, then tap the map twice (start + end)
+        // to replay the backend's route between the points as scripted GPS, with a moving
+        // arrow. Tap the chip again to stop. Draggable; never built into the release UI.
         if (BuildConfig.DEBUG) {
+            var demoChipOffset by remember { mutableStateOf(Offset.Zero) }
             DemoModeChip(
-                active = uiState.isDemoMode,
+                stage = uiState.demoStage,
                 onToggle = {
-                    if (uiState.isDemoMode) {
-                        viewModel.setDemoMode(false)
+                    if (uiState.demoStage == DemoStage.OFF) {
+                        viewModel.beginDemoSetup()
+                    } else {
+                        viewModel.cancelDemo()
                         // Back to real GPS — the UI owns the permission check.
                         if (hasLocationPermission) viewModel.startLocationUpdates()
-                    } else {
-                        viewModel.setDemoMode(true)
                     }
                 },
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 12.dp),
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset { IntOffset(demoChipOffset.x.roundToInt(), demoChipOffset.y.roundToInt()) }
+                    .padding(top = 124.dp, end = 12.dp)
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            demoChipOffset += dragAmount
+                        }
+                    },
             )
         }
 
@@ -246,7 +388,7 @@ fun MapScreen(
         // Persistent while offline; also flags data replayed from an expired cache.
         // Short, glanceable copy — the driver only needs "offline" and "saved data".
         Column(
-            modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 80.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -268,9 +410,11 @@ fun MapScreen(
         }
 
         // --- Action buttons: report hazard + "⚠ Why?" (score position) + mic ("Ask AI") ---
+        // Bottom-START so they never cover Google's built-in zoom controls (bottom-end);
+        // extra bottom padding keeps the required Google logo visible beneath them.
         Column(
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-            horizontalAlignment = Alignment.End,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 44.dp),
+            horizontalAlignment = Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             FloatingActionButton(onClick = { onMicTap() }) {
@@ -299,8 +443,8 @@ fun MapScreen(
         }
 
         // --- Safer-route comparison card ("Fastest vs Safest") -------------------
-        // Shown once a destination is set (long-press). Anchored bottom-start so it doesn't
-        // collide with the action FABs on the bottom-end.
+        // Anchored top-end just below the search bar, width-capped so it stays clear of
+        // the legend on the top-start.
         if (uiState.route.destination != null) {
             RouteComparisonCard(
                 routes = uiState.route.routes,
@@ -314,13 +458,16 @@ fun MapScreen(
                     null
                 },
                 modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(start = 12.dp, end = 92.dp, bottom = 16.dp),
+                    .align(Alignment.TopEnd)
+                    .padding(top = 80.dp, end = 12.dp)
+                    // Narrow enough to leave a gap next to the expanded risk legend.
+                    .widthIn(max = 248.dp),
             )
         }
 
-        // Transient voice/mic status (listening / errors) + report result.
-        val transientStatus = uiState.voiceStatus ?: uiState.report.resultMessage
+        // Transient demo instructions + voice/mic status (listening / errors) + report result.
+        val transientStatus =
+            uiState.demoStatus ?: uiState.voiceStatus ?: uiState.report.resultMessage
         transientStatus?.let { status ->
             StatusBanner(
                 message = status,
@@ -531,20 +678,29 @@ private fun nearestCell(cells: List<HeatmapCell>, point: LatLng): HeatmapCell? =
     }
 
 /**
- * DEBUG-only "Demo" toggle chip (Phase 6). Selected = the scripted demo drive is feeding
- * positions. State is conveyed by the label ("Demo" / "Demo on") + the chip's selected
- * shape, never colour alone. The caller gates rendering on `BuildConfig.DEBUG`.
+ * DEBUG-only "Demo" chip (Phase 6). The label walks through the setup stages (tap start →
+ * tap end → running); state is conveyed by the label + selected shape, never colour alone.
+ * Amber/orange so it stands out from the app's blue controls. Draggable by the caller.
  */
 @Composable
 private fun DemoModeChip(
-    active: Boolean,
+    stage: DemoStage,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FilterChip(
-        selected = active,
+        selected = stage != DemoStage.OFF,
         onClick = onToggle,
-        label = { Text(if (active) "Demo on" else "Demo") },
+        label = {
+            Text(
+                when (stage) {
+                    DemoStage.OFF -> "Demo"
+                    DemoStage.PICK_START -> "Tap start…"
+                    DemoStage.PICK_END -> "Tap end…"
+                    DemoStage.RUNNING -> "Demo on"
+                },
+            )
+        },
         leadingIcon = {
             Icon(
                 imageVector = Icons.Filled.DirectionsCar,
@@ -552,12 +708,154 @@ private fun DemoModeChip(
                 modifier = Modifier.size(16.dp),
             )
         },
+        colors = FilterChipDefaults.filterChipColors(
+            containerColor = DemoChipAmber,
+            labelColor = Color.Black,
+            iconColor = Color.Black,
+            selectedContainerColor = DemoChipOrange,
+            selectedLabelColor = Color.White,
+            selectedLeadingIconColor = Color.White,
+        ),
         modifier = modifier,
     )
 }
 
+/** Demo-chip highlight colours — deliberately loud so the control is easy to spot. */
+private val DemoChipAmber = Color(0xFFFFC107)
+private val DemoChipOrange = Color(0xFFE65100)
+
+/**
+ * Navigation-style arrow for the demo drive, drawn in code (no asset): a Google-blue
+ * triangle with a white outline, pointing north — the Marker's `rotation` supplies the
+ * live heading and `flat = true` keeps it glued to the map like a nav arrow.
+ */
+private fun demoArrowIcon(): BitmapDescriptor {
+    val size = 96
+    val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    val arrow = android.graphics.Path().apply {
+        moveTo(size / 2f, 4f) // tip
+        lineTo(size - 12f, size - 12f)
+        lineTo(size / 2f, size * 0.70f) // tail notch
+        lineTo(12f, size - 12f)
+        close()
+    }
+    val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xFF1A73E8.toInt()
+        style = android.graphics.Paint.Style.FILL
+    }
+    val outline = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.WHITE
+        style = android.graphics.Paint.Style.STROKE
+        strokeWidth = 6f
+    }
+    canvas.drawPath(arrow, fill)
+    canvas.drawPath(arrow, outline)
+    return BitmapDescriptorFactory.fromBitmap(bitmap)
+}
+
+/**
+ * "Where to?" destination search with Google-Maps-style type-ahead. Typing shows geocoded
+ * suggestions in a dropdown; picking one (or submitting) runs the exact same safer-route
+ * flow as a long-press on the map.
+ */
 @Composable
-private fun RiskLegendOverlay(modifier: Modifier = Modifier) {
+private fun DestinationSearchBar(
+    suggestions: List<SearchSuggestion>,
+    onQueryChange: (String) -> Unit,
+    onSearch: (String) -> Unit,
+    onPick: (SearchSuggestion) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val keyboard = LocalSoftwareKeyboardController.current
+    Column(modifier = modifier) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = {
+                query = it
+                onQueryChange(it)
+            },
+            placeholder = { Text("Where to? Search a destination") },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (query.isNotEmpty()) {
+                    IconButton(
+                        onClick = {
+                            query = ""
+                            onQueryChange("")
+                        },
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = "Clear search")
+                    }
+                }
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(28.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedContainerColor = MaterialTheme.colorScheme.surface,
+                unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+            ),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(
+                onSearch = {
+                    keyboard?.hide()
+                    onSearch(query.trim())
+                },
+            ),
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        if (suggestions.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                tonalElevation = 3.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            ) {
+                Column {
+                    suggestions.forEachIndexed { index, suggestion ->
+                        if (index > 0) HorizontalDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    query = suggestion.title
+                                    keyboard?.hide()
+                                    onPick(suggestion)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                        ) {
+                            Text(
+                                text = suggestion.title,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            suggestion.subtitle?.takeIf { it != suggestion.title }?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Movable, collapsible risk legend. Tapping the header folds it to just "Road risk ▾";
+ * the caller adds the drag gesture so it can be repositioned anywhere on the map.
+ */
+@Composable
+private fun RiskLegendOverlay(
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Column(
         modifier = modifier
             .background(
@@ -567,10 +865,22 @@ private fun RiskLegendOverlay(modifier: Modifier = Modifier) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text(text = "Road risk", style = MaterialTheme.typography.labelLarge)
-        LegendItem(color = RiskGreen, label = "Low")
-        LegendItem(color = RiskAmber, label = "Medium")
-        LegendItem(color = RiskRed, label = "High")
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.clickable(onClick = onToggle),
+        ) {
+            Text(text = "Road risk", style = MaterialTheme.typography.labelLarge)
+            Icon(
+                imageVector = if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
+                contentDescription = if (expanded) "Collapse legend" else "Expand legend",
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        if (expanded) {
+            LegendItem(color = RiskGreen, label = "Low")
+            LegendItem(color = RiskAmber, label = "Medium")
+            LegendItem(color = RiskRed, label = "High")
+        }
     }
 }
 

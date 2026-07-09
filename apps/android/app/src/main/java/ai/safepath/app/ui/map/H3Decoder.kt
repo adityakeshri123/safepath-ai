@@ -17,9 +17,13 @@ object H3Decoder {
 
     private const val TAG = "H3Decoder"
 
-    // H3Core.newInstance() loads the native lib; build once and reuse.
+    // On Android the JNI blob lives in jniLibs/ (AGP strips jar-resource *.so files, so
+    // newInstance()'s classpath lookup fails) → load via System.loadLibrary first, and
+    // fall back to the classpath natives for plain-JVM use (unit tests).
     private val h3: H3Core? by lazy {
-        runCatching { H3Core.newInstance() }
+        runCatching { H3Core.newSystemInstance() }
+            .onFailure { Log.w(TAG, "newSystemInstance failed; trying classpath natives", it) }
+            .recoverCatching { H3Core.newInstance() }
             .onFailure { Log.e(TAG, "Failed to init H3Core", it) }
             .getOrNull()
     }

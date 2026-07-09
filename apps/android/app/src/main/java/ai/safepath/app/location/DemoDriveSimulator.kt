@@ -1,9 +1,11 @@
 package ai.safepath.app.location
 
 import com.google.android.gms.maps.model.LatLng
+import com.google.maps.android.SphericalUtil
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlin.math.max
 
 /**
  * **DEBUG-only** scripted GPS feed for the stage demo (Phase 6).
@@ -32,12 +34,12 @@ class DemoDriveSimulator(
 ) {
 
     /**
-     * Cold flow that replays the scripted drive **from the start** on every collection:
-     * first fix immediately, then one per [intervalMs]. Completes after the last point
-     * (the marker rests just past Silk Board). Re-collecting = a fresh demo run.
+     * Cold flow that replays a drive **from the start** on every collection: first fix
+     * immediately, then one per [intervalMs]. Completes after the last point. Defaults to
+     * the locked Silk Board corridor; pass [path] to replay a user-chosen route instead.
      */
-    fun locationUpdates(): Flow<LatLng> = flow {
-        for (point in route) {
+    fun locationUpdates(path: List<LatLng> = route): Flow<LatLng> = flow {
+        for (point in path) {
             emit(point)
             delay(intervalMs)
         }
@@ -46,6 +48,29 @@ class DemoDriveSimulator(
     companion object {
         /** One scripted fix per second — matches the real provider's glanceable cadence. */
         const val POINT_INTERVAL_MS = 1_000L
+
+        /** Spacing between generated fixes — ~80 m at 1 Hz reads as a fast demo drive. */
+        const val STEP_METERS = 80.0
+
+        /**
+         * Expand sparse [waypoints] (e.g. a decoded route polyline) into evenly spaced
+         * fixes ~[stepMeters] apart, so the replayed drive moves smoothly at 1 Hz.
+         */
+        fun densify(waypoints: List<LatLng>, stepMeters: Double = STEP_METERS): List<LatLng> {
+            if (waypoints.size < 2) return waypoints
+            val out = mutableListOf<LatLng>()
+            for (i in 0 until waypoints.size - 1) {
+                val a = waypoints[i]
+                val b = waypoints[i + 1]
+                val distance = SphericalUtil.computeDistanceBetween(a, b)
+                val steps = max(1, (distance / stepMeters).toInt())
+                for (s in 0 until steps) {
+                    out += SphericalUtil.interpolate(a, b, s.toDouble() / steps)
+                }
+            }
+            out += waypoints.last()
+            return out
+        }
 
         /**
          * The locked demo polyline: Sony World Junction → Hosur Road → Silk Board → beyond.

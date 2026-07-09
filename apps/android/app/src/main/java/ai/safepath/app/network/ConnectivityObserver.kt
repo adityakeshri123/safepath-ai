@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
@@ -40,9 +39,13 @@ class ConnectivityObserver(appContext: Context) {
      * collector is cancelled (lifecycle-scoped, same pattern as [ai.safepath.app.location.LocationProvider]).
      */
     fun observe(): Flow<Boolean> = callbackFlow {
+        // Default-network callback only: with registerNetworkCallback(INTERNET) every
+        // network reports here, so an unvalidated secondary network (e.g. the emulator's
+        // fake cellular) would keep overwriting the state while Wi-Fi is fine.
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                trySend(true)
+                // The new default may not be validated yet; onCapabilitiesChanged follows.
+                trySend(isOnline())
             }
 
             override fun onLost(network: Network) {
@@ -58,10 +61,7 @@ class ConnectivityObserver(appContext: Context) {
             }
         }
 
-        val request = NetworkRequest.Builder()
-            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-            .build()
-        connectivityManager.registerNetworkCallback(request, callback)
+        connectivityManager.registerDefaultNetworkCallback(callback)
 
         trySend(isOnline()) // seed with the current state so collectors start correct
 
