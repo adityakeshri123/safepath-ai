@@ -58,6 +58,20 @@ safepath:
     # Short timeouts so a slow/down Directions API degrades gracefully to fallback routes.
     connect-timeout-ms: ${GOOGLE_DIRECTIONS_CONNECT_TIMEOUT_MS:1500}
     read-timeout-ms: ${GOOGLE_DIRECTIONS_READ_TIMEOUT_MS:3000}
+  # Backend -> OpenWeather (Phase 7, serving-time weather context enrichment). The key is OPTIONAL:
+  # when blank — or on failure/timeout/401 (a new key can take ~1h to activate) — the backend leaves
+  # context.weather unset and the ai-service applies its synthetic default. Real weather enrichment
+  # is scoped to the Bengaluru demo box and cached per coarse cell so we don't call per request.
+  # Set the key via env OPENWEATHER_API_KEY (injected by docker compose). See WeatherProperties.
+  weather:
+    api-key: ${OPENWEATHER_API_KEY:}
+    base-url: ${OPENWEATHER_BASE_URL:https://api.openweathermap.org}
+    connect-timeout-ms: ${OPENWEATHER_CONNECT_TIMEOUT_MS:1000}
+    read-timeout-ms: ${OPENWEATHER_READ_TIMEOUT_MS:1500}
+    # Weather changes slowly + free tier is ~60/min: cache each coarse cell for 15 min.
+    cache-ttl-seconds: ${OPENWEATHER_CACHE_TTL_SECONDS:900}
+    # Decimal places to round lat/lng into a cache cell (2 ≈ ~1.1 km grid).
+    cache-precision: ${OPENWEATHER_CACHE_PRECISION:2}
   # Seed CSVs (committed under db/seed/, mounted at /seed by docker compose) loaded
   # into empty tables on first run. See config/DataSeeder + 08-detailed-design §3, §5.
   seed:

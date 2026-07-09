@@ -43,7 +43,15 @@ _JITTER_FRAC = 0.35
 
 @dataclass(frozen=True)
 class Segment:
-    """A synthesized road segment with static features."""
+    """A road segment: static ROAD-NETWORK attributes + the black-spot snap.
+
+    The road-network attributes (geometry/midpoint, road_type, lanes, speed_limit,
+    junction, ids) are intrinsic to the segment and are what the OSM parquet caches.
+    The two black-spot columns below are NOT cached — they are (re)computed from the
+    CURRENT `blackspots.csv` every time a segment is materialized (synthetic filler
+    here, real OSM in `osm.load_segments`) via `snap_blackspot_features`, so the
+    accident signal can never go stale relative to the committed road network.
+    """
 
     seg_id: str
     corridor: str
@@ -53,8 +61,8 @@ class Segment:
     lanes: int
     speed_limit: int
     junction: int  # 0/1 flag
-    distance_to_nearest_blackspot: float  # metres
-    blackspot_weight: float  # 0-1, weight of the nearest black spot
+    distance_to_nearest_blackspot: float  # metres — snapped from current blackspots
+    blackspot_weight: float  # 0-1, weight of the nearest black spot (current set)
 
 
 def nearest_blackspot(
@@ -68,6 +76,26 @@ def nearest_blackspot(
         if d < best_d:
             best_d, best = d, s
     return best_d, best
+
+
+def snap_blackspot_features(
+    lat: float, lng: float, spots: tuple[BlackSpot, ...]
+) -> tuple[float, float]:
+    """Canonical black-spot snap → (distance_to_nearest_blackspot, blackspot_weight).
+
+    This is THE single definition of the snap/rounding used everywhere the
+    pipeline attaches black-spot proximity to a point (synthetic filler, real OSM
+    segments, and any offline re-snap). The exact rounding — ``round(dist_m, 1)``
+    metres and ``round(weight, 4)`` — is load-bearing: it is what produced the
+    committed hold-out metrics, so keep it byte-for-byte.
+
+    Callers pass the CURRENT ``load_blackspots()`` set, so every consumer that
+    routes through here always reflects the current accident data. The road
+    geometry that feeds `lat`/`lng` is decoupled from this — geometry is cached in
+    the OSM parquet; these two columns are recomputed here on every load.
+    """
+    dist_m, nearest = nearest_blackspot(lat, lng, spots)
+    return round(dist_m, 1), round(nearest.weight, 4)
 
 
 def _segments_for_corridor(
@@ -91,7 +119,7 @@ def _segments_for_corridor(
             speed_limit = rng.choice(speed_choices)
             junction = 1 if rng.random() < 0.22 else 0
 
-            dist_m, nearest = nearest_blackspot(lat, lng, spots)
+            dist, weight = snap_blackspot_features(lat, lng, spots)
             segs.append(
                 Segment(
                     seg_id=f"{corridor.key}_{r}_{c}",
@@ -102,8 +130,8 @@ def _segments_for_corridor(
                     lanes=lanes,
                     speed_limit=speed_limit,
                     junction=junction,
-                    distance_to_nearest_blackspot=round(dist_m, 1),
-                    blackspot_weight=round(nearest.weight, 4),
+                    distance_to_nearest_blackspot=dist,
+                    blackspot_weight=weight,
                 )
             )
     return segs

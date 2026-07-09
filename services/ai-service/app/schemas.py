@@ -137,6 +137,32 @@ class HeatmapResponse(BaseModel):
 
 
 # --------------------------------------------------------------------------- #
+# /extract/news — request / response models (internal, Gemini-backed)
+# --------------------------------------------------------------------------- #
+class NewsExtractRequest(BaseModel):
+    text: str = Field(..., description="Raw news-article text describing a Bengaluru road incident.")
+
+
+class NewsRecord(BaseModel):
+    """A single structured accident record extracted from news text.
+
+    Shape matches `.claude/docs/07-risk-engine.md` `POST /extract/news` exactly.
+    Severity/time_of_day are normalized to the same buckets used by blackspots.csv.
+    """
+
+    area: str = Field(..., description="Human-readable Bengaluru area/landmark, e.g. 'Marathahalli'.")
+    lat: float = Field(..., description="Latitude in decimal degrees (Bengaluru corridor region).")
+    lng: float = Field(..., description="Longitude in decimal degrees (Bengaluru corridor region).")
+    time_of_day: str = Field(..., description="One of morning/evening/night/allday.")
+    severity: str = Field(..., description="One of fatal/serious/minor.")
+    cause: str = Field(..., description="Dominant contributing cause, e.g. 'overspeeding'.")
+
+
+class NewsExtractResponse(BaseModel):
+    records: list[NewsRecord] = Field(default_factory=list)
+
+
+# --------------------------------------------------------------------------- #
 # /model/info — response model
 # --------------------------------------------------------------------------- #
 class ModelMetrics(BaseModel):

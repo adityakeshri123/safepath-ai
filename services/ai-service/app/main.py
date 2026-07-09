@@ -22,7 +22,9 @@ import os
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
+from . import news_extract
 from . import predict as real_predict
 from . import scoring as mock
 from .model import get_model
@@ -33,6 +35,9 @@ from .schemas import (
     HeatmapResponse,
     ModelInfo,
     ModelMetrics,
+    NewsExtractRequest,
+    NewsExtractResponse,
+    NewsRecord,
     PredictRequest,
     PredictResponse,
     PredictResult,
@@ -176,6 +181,42 @@ def predict_heatmap(req: HeatmapRequest) -> HeatmapResponse:
 
     # Fallback: synthesize a small grid across the bbox.
     return _grid_heatmap(req)
+
+
+@app.post("/extract/news", response_model=NewsExtractResponse)
+def extract_news(req: NewsExtractRequest):
+    """Extract structured Bengaluru accident records from news text via Gemini.
+
+    Internal-only (never exposed through Spring). XGBoost still does all numeric
+    prediction — Gemini ONLY turns unstructured article text into the same record
+    shape as the curated black spots.
+
+    Graceful fallback: if GEMINI_API_KEY is absent/empty (or the SDK is missing),
+    returns a 503 "extraction disabled" so the service still boots and every other
+    endpoint keeps working (matches the crash-proof-dev pattern).
+    """
+    if not news_extract.is_enabled():
+        reason = news_extract.disabled_reason()
+        logger.warning("POST /extract/news called but disabled: %s", reason)
+        return JSONResponse(
+            status_code=503,
+            content={"detail": reason, "records": []},
+        )
+
+    try:
+        records = news_extract.extract_records(req.text)
+    except Exception:
+        # Never leak provider internals (which could include the key). Log a
+        # generic message and return a clean 502.
+        logger.exception("POST /extract/news: Gemini extraction failed")
+        return JSONResponse(
+            status_code=502,
+            content={"detail": "news extraction failed upstream", "records": []},
+        )
+
+    return NewsExtractResponse(
+        records=[NewsRecord(**r.as_api_dict()) for r in records]
+    )
 
 
 def _grid_heatmap(req: HeatmapRequest) -> HeatmapResponse:

@@ -56,9 +56,10 @@ def precompute_and_write(model, feature_order) -> int:
 
     from .features import context_features, segment_static_dict
     from .label import level_for
-    from .synth import synthesize_segments
+    from .osm import load_segments
 
-    segments = synthesize_segments(seed=42)
+    # Match train.py: real OSM segments + disclosed synthetic filler.
+    segments = load_segments(seed=42, verbose=False)
 
     rows: list[dict] = []
     for bucket, (hour, weekday, weather, traffic) in _BUCKET_CONTEXTS.items():

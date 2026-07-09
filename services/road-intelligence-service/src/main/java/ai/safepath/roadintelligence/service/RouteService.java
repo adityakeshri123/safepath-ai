@@ -7,6 +7,7 @@ import ai.safepath.roadintelligence.client.GoogleDirectionsClient;
 import ai.safepath.roadintelligence.client.GoogleDirectionsClient.RouteCandidate;
 import ai.safepath.roadintelligence.domain.RiskLevel;
 import ai.safepath.roadintelligence.dto.Point;
+import ai.safepath.roadintelligence.dto.RequestContext;
 import ai.safepath.roadintelligence.dto.RiskSegment;
 import ai.safepath.roadintelligence.dto.RouteOption;
 import ai.safepath.roadintelligence.dto.SafeRouteRequest;
@@ -60,10 +61,14 @@ public class RouteService {
 
     private final GoogleDirectionsClient directionsClient;
     private final AiServiceClient aiServiceClient;
+    private final WeatherEnricher weatherEnricher;
 
-    public RouteService(GoogleDirectionsClient directionsClient, AiServiceClient aiServiceClient) {
+    public RouteService(GoogleDirectionsClient directionsClient,
+                        AiServiceClient aiServiceClient,
+                        WeatherEnricher weatherEnricher) {
         this.directionsClient = directionsClient;
         this.aiServiceClient = aiServiceClient;
+        this.weatherEnricher = weatherEnricher;
     }
 
     /**
@@ -77,10 +82,19 @@ public class RouteService {
     public SafeRouteResponse safe(SafeRouteRequest request) {
         List<RouteCandidate> candidates = directionsClient.fetchRoutes(request.origin(), request.destination());
 
+        // Enrich the context with REAL current weather once (using the origin as the representative
+        // Bengaluru location) unless the caller supplied one, then reuse it for every candidate so
+        // all scoring shares the single cached weather lookup. Never fails the request.
+        Point origin = request.origin();
+        RequestContext context = weatherEnricher.enrich(
+                request.context(),
+                origin != null ? origin.lat() : null,
+                origin != null ? origin.lng() : null);
+
         // Score every candidate along its polyline in one batched ai-service call each.
         List<ScoredRoute> scored = new ArrayList<>(candidates.size());
         for (RouteCandidate candidate : candidates) {
-            scored.add(scoreCandidate(candidate, request));
+            scored.add(scoreCandidate(candidate, context));
         }
 
         // Pick the fastest (min ETA) and safest (min aggregated risk) candidates. With the
@@ -137,7 +151,7 @@ public class RouteService {
      * Sample a candidate polyline, score the sampled points in one batched ai-service call, then
      * aggregate to a route-level risk score and collect high-risk sub-segments.
      */
-    private ScoredRoute scoreCandidate(RouteCandidate candidate, SafeRouteRequest request) {
+    private ScoredRoute scoreCandidate(RouteCandidate candidate, RequestContext context) {
         List<LatLng> path = PolylineCodec.decode(candidate.polyline());
         List<Integer> sampleIdx = sampleIndices(path.size());
 
@@ -152,7 +166,7 @@ public class RouteService {
             points.add(new Point("sample_" + s, p.lat(), p.lng()));
         }
 
-        AiPredictResponse prediction = aiServiceClient.predict(new AiPredictRequest(points, request.context()));
+        AiPredictResponse prediction = aiServiceClient.predict(new AiPredictRequest(points, context));
         List<AiPredictResponse.AiRiskResult> results =
                 prediction.results() != null ? prediction.results() : List.of();
 

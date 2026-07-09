@@ -13,8 +13,24 @@ scikit-learn==1.5.2   # metrics (MAE/RMSE) + train/test utilities
 pandas==2.2.2         # feature engineering / training tables / precompute
 numpy==1.26.4         # array math (pinned for xgboost/shap compatibility)
 h3==4.1.0             # hexagonal grid for the heatmap tiles
-pyarrow==17.0.0       # parquet I/O for precomputed_risk.parquet
+pyarrow==17.0.0       # parquet I/O for precomputed_risk.parquet + osm/segments.parquet
 
-# OSM road-network extraction (osmnx) is intentionally NOT a dependency: the
-# demo corridors are fixed and segments are synthesized offline (training/synth.py),
-# so runtime and build stay network-free after pip install.
+# --- OSM road-network ingestion (Phase 7) ---
+requests==2.32.3      # plain-HTTP Overpass client (training/osm.py) + gov CSV fetch (training/collect.py)
+
+# --- Gemini news extraction (Phase 7) ---
+# CURRENT unified Google Gen AI Python SDK (import `from google import genai`).
+# The legacy `google-generativeai` package is deprecated / superseded by this one.
+# Used ONLY to turn news-article text into structured accident records
+# (POST /extract/news, training/collect.py --news). XGBoost remains the predictor.
+# Optional at runtime: if GEMINI_API_KEY is unset the endpoint degrades to a 503
+# and the collector's news path is skipped — the service still boots.
+# Pinned to 2.8.0: the newest google-genai that still accepts pydantic>=2.9.0
+# (2.9.0+ requires pydantic>=2.12.5, which would force a pydantic/fastapi bump).
+google-genai==2.8.0
+python-dotenv==1.0.1  # load services/../.env for local runs (never required in Docker)
+# We deliberately do NOT depend on the heavyweight `osmnx`. OSM ways are fetched
+# ONCE via the Overpass API (`python -m training.osm`) and the result is COMMITTED
+# to training/data/osm/segments.parquet. The Docker build + training pipeline read
+# that committed parquet — Overpass is NEVER called during a build, so runtime and
+# build stay network-free. `requests` is only exercised by the one-shot collector.

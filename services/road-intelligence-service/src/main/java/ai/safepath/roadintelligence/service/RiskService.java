@@ -9,6 +9,7 @@ import ai.safepath.roadintelligence.dto.FactorDetail;
 import ai.safepath.roadintelligence.dto.Hazard;
 import ai.safepath.roadintelligence.dto.HeatmapResponse;
 import ai.safepath.roadintelligence.dto.Point;
+import ai.safepath.roadintelligence.dto.RequestContext;
 import ai.safepath.roadintelligence.dto.RiskResult;
 import ai.safepath.roadintelligence.dto.RiskScoreRequest;
 import ai.safepath.roadintelligence.dto.RiskScoreResponse;
@@ -51,13 +52,16 @@ public class RiskService {
     private final PrecomputedRiskRepository precomputedRiskRepository;
     private final HazardRepository hazardRepository;
     private final AiServiceClient aiServiceClient;
+    private final WeatherEnricher weatherEnricher;
 
     public RiskService(PrecomputedRiskRepository precomputedRiskRepository,
                        HazardRepository hazardRepository,
-                       AiServiceClient aiServiceClient) {
+                       AiServiceClient aiServiceClient,
+                       WeatherEnricher weatherEnricher) {
         this.precomputedRiskRepository = precomputedRiskRepository;
         this.hazardRepository = hazardRepository;
         this.aiServiceClient = aiServiceClient;
+        this.weatherEnricher = weatherEnricher;
     }
 
     /**
@@ -72,8 +76,12 @@ public class RiskService {
     public RiskScoreResponse score(RiskScoreRequest request) {
         List<Point> points = request.points();
 
+        // Enrich the context with REAL current weather (Bengaluru only) unless the caller supplied
+        // one — parallel to merging active hazards below. Never fails the request (see WeatherEnricher).
+        RequestContext context = weatherEnricher.enrichForPoints(request.context(), points);
+
         AiPredictResponse prediction = aiServiceClient.predict(
-                new AiPredictRequest(points, request.context()));
+                new AiPredictRequest(points, context));
 
         List<Hazard> activeHazards = hazardRepository.findByStatus("active");
 

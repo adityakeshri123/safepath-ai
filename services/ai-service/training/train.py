@@ -68,9 +68,11 @@ def build_training_table():
         segment_static_dict,
     )
     from .label import risk_score
-    from .synth import synthesize_segments
+    from .osm import load_segments
 
-    segments = synthesize_segments(seed=SEED)
+    # Real OSM segments where the committed parquet has them, seeded synthetic
+    # filler elsewhere (both are `synth.Segment`, so the table shape is identical).
+    segments = load_segments(seed=SEED)
 
     records: list[dict] = []
     for seg in segments:

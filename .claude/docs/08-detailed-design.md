@@ -184,3 +184,71 @@ into black_spot/road_segment/precomputed_risk → backend serves from Postgres`.
   https://ab02696d-43f9-4518-95af-2c0109368404.mock.pstmn.io. **`docs/demo-runbook.md`:**
   locked dataset+route, T-60 checklist, 3-min operator script, fallback layers (restart →
   mock → video), judge Q&A. Rehearsal + backup recording remain human tasks (runbook §3/§5).
+- **Phase 7 (real data ingestion, 2026-07-09)** — replaced the demo's synthetic data with
+  real Bengaluru data under the *unchanged* pipeline (`collect→osm→features→label→train→
+  precompute`); model, 14-feature schema, and ai-service API contract all frozen — only the
+  data source changed.
+  **Real road network:** `training/osm.py` fetches OSM ways via the Overpass API over the 9
+  corridor bboxes, one-shot and committed to `training/data/osm/segments.parquet` (+ raw JSON
+  provenance) so Docker builds stay network-free; **9503 real segments** replace the synthetic
+  7×7 grid (`synth.py` stays as disclosed sparse-area filler, unused — every corridor clears
+  the threshold). Segment IDs are now `osm_<corridor>_<wayid>`. The cached parquet holds **only**
+  road-network attributes; black-spot-proximity features are recomputed from the current
+  `blackspots.csv` in the single canonical loader `osm.load_segments` (via
+  `synth.snap_blackspot_features`) on every run — appending accidents can never silently train
+  on stale distances (a mid-phase footgun; the interim `resnap_blackspots.py` was folded in and
+  deleted).
+  **Real accidents:** `training/collect.py` ingests the BTP "Station-wise Crashes 2024" CSV
+  (keyless CKAN/OpenCity mirror, cached under `training/data/gov/`) → +3 `source=gov` rows
+  (police-station jurisdiction mapped to corridor centroid, real fatal count + documented 40/60
+  serious/minor split; MoRTH/data.gov.in black-spot lists are PDFs/aggregates, not row-level geo
+  CSV — noted honestly). `POST /extract/news` (internal ai-service endpoint, not in
+  `04-api-spec.md`) turns Bengaluru news text into structured accident records via
+  `google-genai==2.8.0` / `gemini-2.5-flash` (JSON-schema output, region-clipped, normalized
+  severity/time buckets; graceful HTTP 503 when `GEMINI_API_KEY` absent — service still boots) →
+  +1 `source=news`. `blackspots.csv` now **curated=15 / gov=3 / news=1 = 19**.
+  **Retrain + reseed:** same 14-feature schema, same `electronic_city` geo hold-out. Hold-out
+  MAE/RMSE **0.333/0.476** (synthetic baseline) → **0.245/0.313** (real OSM only) →
+  **0.249/0.318** (OSM + gov/news — the +4 real anchors add honest held-out variation, one sits
+  in the held-out corridor). SHAP #1 driver is now `blackspot_proximity`. `metrics.json` gains
+  `comparison`/`labelBasis` blocks (framed as a proximity-to-blackspot signal generalized over
+  real geometry, not crash-register accuracy). Seed regenerated to **19 / 9503 / 38012** rows,
+  **0 FK violations**; no hardcoded old grid IDs anywhere in the repo. ⚠️ This changed the
+  committed `db/seed/*` — the pre-Phase-7 demo-runbook "guaranteed" values were captured on the
+  old synthetic seed and must be re-verified against the new seed before relying on them.
+  **Backend real-time weather enrichment**
+  (serving-time only; ai-service `/predict` contract unchanged, training keeps synthetic weather
+  priors). New `OpenWeatherClient` fetches OpenWeather current-weather for a lat/lng and maps the
+  condition-id ranges onto the frozen ai-service enum (2xx→`storm`, 3xx/5xx/6xx→`rain`, 7xx→`fog`,
+  800→`clear`, 80x→`cloudy`; unknown→`main`-group→`clear`). `WeatherEnricher` populates
+  `context.weather` for Bengaluru-region points **unless the caller supplied one** (caller wins —
+  needed for scripted/demo mode); wired into `RiskService.score` (first request point) and
+  `RouteService.safe` (origin, reused across candidates). Short-TTL in-memory cache (~15 min) keyed
+  by a coarse rounded lat/lng cell (also caches misses) keeps us under the ~60/min free-tier limit.
+  **Graceful fallback (critical):** no key / failure / timeout / **401 activation lag** → weather
+  left unset, ai-service applies its synthetic default; a weather failure never fails a risk/route
+  request (logged at info/debug, not error). Config `safepath.weather.*` ← env `OPENWEATHER_API_KEY`
+  (now passed to `backend` in docker-compose). **Verified:** 31 unit tests pass (mapping table +
+  fallback + caller-wins, HTTP mocked) via Docker maven; live `docker compose up` end-to-end —
+  live OpenWeather returned 804/Clouds→`cloudy` for Silk Board, `/risk/score` with no caller weather
+  scored medium (no visibility bump) while the same point with caller `weather=fog` scored high with
+  a `low_visibility` factor, proving both enrichment and caller-precedence. Key was active (HTTP 200,
+  not 401), so the 401 path was exercised only in unit tests.
+- **Phase 7 hotfix — enriched context always carries a timestamp (2026-07-09)** — fixed a regression
+  the weather enrichment introduced. When a client sent **no `context`** (the Android app always does)
+  and OpenWeather succeeded, `WeatherEnricher` built a context with `weather` but a null `timestamp`;
+  the ai-service `/predict` schema *requires* `context.timestamp` (frozen), so it returned **422**,
+  `AiServiceClient` degraded to the neutral 5.0 fallback, and `/risk/score` (→7.0 after the hazard
+  bump) and `/route/safe` (→flat 5.0, no `high` segment) both collapsed. Since the backend owns
+  enrichment, the fix is backend-only: every context `WeatherEnricher` returns (all `enrich` /
+  `enrichForPoints` paths) now guarantees a `timestamp`, defaulting to **`Asia/Kolkata` "now"** (the
+  demo TZ the model buckets time-of-day against) when the caller omits one; caller-supplied timestamps
+  still win. ai-service `/predict` contract untouched (verified it still 422s a timestamp-less body);
+  public `/api/v1` contract unchanged (`context` was already nullable/enrichable). **Verified:** 33
+  backend unit tests pass via Docker maven (added *enriched-context-always-has-a-timestamp* and
+  *caller-timestamp-wins* cases to `WeatherEnricherTest`); live `docker compose up -d --build` on the
+  real Phase-7 seed — `/risk/score` at Silk Board with **no `context`** now returns **10.0 high**
+  (`accident_blackspot` + `active_hazard`) not the 7.0 fallback, `/route/safe` (Sony World→E-City, no
+  context) returns two routes (Fastest 31 min/2.3, Safest 36 min/2.2 recommended) each with a `high`
+  segment, and the backend log shows no `422`/"using fallback" for `/predict`. Runbook §1/§1.1 updated
+  to the clean single-state values (the timestamp caveat is obsolete).
