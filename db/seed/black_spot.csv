@@ -14,3 +14,7 @@ bs_sarjapur_road_11,Sarjapur Rd Iblur Jn,Sarjapur Rd Iblur Jn,sarjapur_road,12.9
 bs_kr_puram_orr_12,KR Puram Tin Factory,KR Puram Tin Factory,kr_puram_orr,12.9942,77.696,126,17,56,53,0.853242,heavy_truck_traffic,curated
 bs_hebbal_orr_13,Hebbal Flyover Junction,Hebbal Flyover Junction,hebbal_orr,13.0358,77.597,109,14,49,46,0.730375,high_speed_zone,curated
 bs_kr_puram_orr_14,KR Puram Hanging Bridge,KR Puram Hanging Bridge,kr_puram_orr,12.9986,77.7075,71,8,31,32,0.457338,congestion_merge,curated
+bs_kr_puram_orr_15,KR Puram / ORR (BTP K R Puram PS jurisdiction),KR Puram / ORR (BTP K R Puram PS jurisdiction),kr_puram_orr,12.997,77.701,241,34,83,124,1.0,reported_crashes,curated
+bs_electronic_city_16,Electronic City / Hosur Rd (BTP Electronic City PS jurisdiction),Electronic City / Hosur Rd (BTP Electronic City PS jurisdiction),electronic_city,12.843,77.667,178,42,54,82,1.0,reported_crashes,curated
+bs_bellandur_orr_17,Bellandur ORR (BTP Bellanduru PS jurisdiction),Bellandur ORR (BTP Bellanduru PS jurisdiction),bellandur_orr,12.931,77.677,57,14,17,26,0.443686,reported_crashes,curated
+bs_hsr_layout_18,HSR Layout Agara junction,HSR Layout Agara junction,hsr_layout,12.91,77.639,1,0,1,0,0.006826,overspeeding,curated

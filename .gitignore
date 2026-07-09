@@ -45,6 +45,12 @@ services/ai-service/models/
 services/ai-service/models/feature_schema.json
 services/ai-service/models/metrics.json
 
+# ---- Phase 7 real-data ingestion: the OSM road network is fetched ONCE via
+#      `python -m training.osm` and COMMITTED (offline Docker build reads it,
+#      never hits Overpass). Un-ignore it despite the *.parquet rule above. ----
+!services/ai-service/training/data/osm/segments.parquet
+!services/ai-service/training/data/osm/raw/
+
 # ---- Java / Spring / Maven (services/road-intelligence-service) ----
 target/
 *.class

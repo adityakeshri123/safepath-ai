@@ -168,9 +168,10 @@ def build_black_spot_rows() -> list[dict]:
 # --------------------------------------------------------------------------- #
 def build_road_segment_rows() -> list:
     """Return (rows, segments): rows for road_segment.csv + the Segment objects."""
-    from .synth import synthesize_segments
+    from .osm import load_segments
 
-    segments = synthesize_segments(seed=SEED)
+    # Real OSM segments + disclosed synthetic filler (same set train.py used).
+    segments = load_segments(seed=SEED, verbose=False)
     rows: list[dict] = []
     for seg in segments:
         rows.append(
@@ -259,8 +260,8 @@ def build_precomputed_risk_rows() -> list[dict]:
 
     from .features import context_features, segment_static_dict
     from .label import level_for
+    from .osm import load_segments
     from .precompute import _h3_index
-    from .synth import synthesize_segments
 
     feature_order: list[str] = []
     model, feature_order = _load_or_train_model(feature_order)
@@ -281,7 +282,7 @@ def build_precomputed_risk_rows() -> list[dict]:
             dtype=float,
         )
 
-    segments = synthesize_segments(seed=SEED)
+    segments = load_segments(seed=SEED, verbose=False)
 
     rows: list[dict] = []
     for bucket, (hour, weekday, weather, traffic) in _BUCKET_CONTEXTS.items():

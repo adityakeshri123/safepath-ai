@@ -34,3 +34,7 @@ lat,lng,area,corridor,accident_count,fatal,serious,minor,cause,time_of_day,sourc
 12.9942,77.6960,KR Puram Tin Factory,kr_puram_orr,126,17,56,53,heavy_truck_traffic,morning,btp_blackspot
 13.0358,77.5970,Hebbal Flyover Junction,hebbal_orr,109,14,49,46,high_speed_zone,night,morth_blackspot
 12.9986,77.7075,KR Puram Hanging Bridge,kr_puram_orr,71,8,31,32,congestion_merge,morning,news_report
+12.997,77.701,KR Puram / ORR (BTP K R Puram PS jurisdiction),kr_puram_orr,241,34,83,124,reported_crashes,allday,gov
+12.843,77.667,Electronic City / Hosur Rd (BTP Electronic City PS jurisdiction),electronic_city,178,42,54,82,reported_crashes,allday,gov
+12.931,77.677,Bellandur ORR (BTP Bellanduru PS jurisdiction),bellandur_orr,57,14,17,26,reported_crashes,allday,gov
+12.91,77.639,HSR Layout Agara junction,hsr_layout,1,0,1,0,overspeeding,night,news

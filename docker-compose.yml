@@ -44,6 +44,9 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-safepath}
       SEED_DIR: /seed
       GOOGLE_MAPS_SERVER_API_KEY: ${GOOGLE_MAPS_SERVER_API_KEY:-}
+      # Phase 7: real-time weather context enrichment (Bengaluru only). Optional — blank/401/failure
+      # falls back to the ai-service synthetic weather default; never fails a risk/route request.
+      OPENWEATHER_API_KEY: ${OPENWEATHER_API_KEY:-}
     volumes:
       # committed seed CSVs, loaded into Postgres on first run
       - ./db/seed:/seed:ro

@@ -11,18 +11,40 @@ what the presenter actually executes, in order, with every cue and every fallbac
 Everything below is **guaranteed by the committed seed data** (deterministic on any fresh
 checkout — `docker compose down -v && docker compose up` reseeds identically):
 
+> ✅ **Re-locked on the real Phase 7 seed (2026-07-09).** Phase 7 replaced the committed `db/seed/*`
+> with real Bengaluru OSM + gov/news data (**19 black spots · 9,503 road segments · 38,012
+> precomputed rows · 7 demo hazards**). Every value below was re-captured against the live `/api/v1`
+> after a fresh `docker compose down -v && docker compose up -d --build`, sending **no `context`** in
+> the request body (the app's default path). Weather at capture: OpenWeather reported overcast clouds
+> → `cloudy` for Silk Board.
+
 | What | Value |
 |---|---|
-| Seeded rows | 15 black spots · 441 road segments · 1,764 precomputed risk rows · **7 demo hazards** |
-| Top black spot | **Silk Board Junction — 9.5 (high)**, then Electronic City Hosur Rd 9.3, KR Puram 8.5 |
-| Guaranteed red zone | Silk Board (12.9172, 77.6238) — heatmap cell `886189266bfffff`, score 8.0 high |
-| Live score at Silk Board | `/risk/score` → **9.1 high**, factors `accident_blackspot` + `active_hazard` |
-| Demo hazards | 7 active (waterlogging @ Silk Board ×6 votes, accident @ Kadubeesanahalli ×8, pothole @ Marathahalli, construction @ Ecospace, waterlogging @ HSR Agara, pothole @ Koramangala, poor_visibility @ E-City) |
+| Seeded rows | **19 black spots · 9,503 road segments · 38,012 precomputed risk rows · 7 demo hazards** |
+| Top black spots | **KR Puram / ORR — 10.0 (high, 241 accidents)** & **Electronic City / Hosur Rd — 10.0 (high, 178)** tie at the cap; then **Silk Board Junction — 9.5 (high, 142)**, Electronic City Hosur Rd 9.3, KR Puram Tin Factory 8.5 |
+| Guaranteed red zone | Silk Board (12.9172, 77.6238) — heatmap cell **`88618925c9fffff`** (H3 res-8), score **10.0 high** (top cell in the viewport) |
+| Live score at Silk Board | `/risk/score` with **no `context` in the request** → **10.0 high**, factors `accident_blackspot` + `active_hazard` (model base ~8.3, +2.0 hazard bump, capped at 10). The backend defaults `context.timestamp` to `Asia/Kolkata` "now", so the real model always runs; the secondary factor tracks time-of-day (`poor_lighting` shows at night). |
+| Demo hazards | 7 active (accident @ Kadubeesanahalli ×8 votes, waterlogging @ Silk Board ×6, construction @ Ecospace ×5, waterlogging @ HSR Agara ×5, poor_visibility @ E-City ×4, pothole @ Marathahalli ×3, pothole @ Koramangala ×2) |
+
+### 1.1 Phase-7 live-scoring timestamp default (fixed 2026-07-09)
+
+The backend now guarantees a valid `context.timestamp` before it calls the ai-service `/predict`. When
+a client sends no `context` (the Android app always does), the `WeatherEnricher` defaults the timestamp
+to `Asia/Kolkata` "now" (caller-supplied timestamps still win), so the real XGBoost model always scores
+— no more `422` / *"using fallback scores"* and no neutral-5.0 collapse. The earlier Phase-7 regression
+(weather-only context missing a timestamp → `422` → fallback) is resolved; the app needs no change.
 
 **The locked route:** Koramangala Sony World Junction **(12.9352, 77.6245)** →
 Electronic City **(12.8452, 77.6602)**. It runs south down Hosur Road **through the Silk
-Board red zone**, so: the risk overlay shows red on the way, the proximity warning fires
-approaching Silk Board, and Fastest-vs-Safest differ meaningfully.
+Board red zone**, so: the risk overlay shows red on the way and the proximity warning fires
+approaching Silk Board. `/route/safe` (with no `context` in the request) returns **two**
+routes — Fastest (~31 min / 13.4 km) and Safest (~36 min / 15.6 km, `recommended`) — each with a
+`high` risk segment on the corridor. On the real seed the two aggregate risk scores are
+**close** (≈2.3 vs ≈2.2), so the visible differentiator is the recolored polyline + the red
+sub-segment and the ETA/distance trade-off, not a large aggregate-number gap. (When Google Directions
+has no server key it returns `REQUEST_DENIED`, so the backend synthesises the two candidate corridors —
+the red sub-segment then lands on the Electronic City black spot end of the route rather than mid-route
+Silk Board; a live Directions key restores the through-Silk-Board geometry.)
 
 ## 2. Pre-demo checklist (T-60 min)
 
@@ -121,6 +143,11 @@ Operation:
 
 ## 7. What is deliberately NOT in the demo
 
-- Live weather/traffic feeds (needs API keys — Phase 7; the API contract already accepts them).
+- Live **traffic** feeds (the API contract accepts `context.trafficDensity`, but nothing fills it yet).
+- Live **weather** IS wired in Phase 7 (real OpenWeather enrichment for Bengaluru). It applies on every
+  call now — the backend defaults a `context.timestamp` when the client omits one (see §1.1), so scoring
+  never falls back to the neutral 5.0.
 - Auth (open endpoints, disclosed as hackathon scope).
-- Real accident records (Phase 7 swaps the seed source; schema is final today).
+- The demo seed is now **real Bengaluru data** (19 curated gov/news black spots + 9,503 OSM segments),
+  not synthetic — the Q1 answer's "curated + synthetic" line is outdated; be ready to say the black
+  spots are drawn from real Bengaluru Traffic Police / news sources.
