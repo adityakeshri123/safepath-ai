@@ -1,0 +1,165 @@
+{
+  "info": {
+    "_postman_id": "f77861ad-c423-4dd9-af4f-fc7071e7c4ac",
+    "name": "SafePath AI · ai-service",
+    "description": "Internal FastAPI risk-core service for SafePath AI. Called by the Spring backend, never by apps directly. Mirrors `.claude/docs/07-risk-engine.md`. Base URL in-cluster is http://ai-service:8000; locally use {{aiBaseUrl}} = http://localhost:8000.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "44145900"
+  },
+  "item": [
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aiBaseUrl}}/health",
+              "host": [
+                "{{aiBaseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Service liveness probe."
+    },
+    {
+      "name": "Model",
+      "item": [
+        {
+          "name": "Get model info",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{aiBaseUrl}}/model/info",
+              "host": [
+                "{{aiBaseUrl}}"
+              ],
+              "path": [
+                "model",
+                "info"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Model transparency metadata for the demo."
+    },
+    {
+      "name": "Predict",
+      "item": [
+        {
+          "name": "Predict risk for points",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"points\": [\n    { \"id\": \"seg_123\", \"lat\": 12.9116, \"lng\": 77.6412 }\n  ],\n  \"context\": {\n    \"timestamp\": \"2026-07-01T21:30:00+05:30\",\n    \"weather\": \"rain\",\n    \"trafficDensity\": \"high\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{aiBaseUrl}}/predict",
+              "host": [
+                "{{aiBaseUrl}}"
+              ],
+              "path": [
+                "predict"
+              ]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Predict heatmap (bbox + time)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"bbox\": [77.60, 12.90, 77.68, 12.96],\n  \"time\": \"2026-07-01T21:30:00+05:30\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{aiBaseUrl}}/predict/heatmap",
+              "host": [
+                "{{aiBaseUrl}}"
+              ],
+              "path": [
+                "predict",
+                "heatmap"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Risk prediction: per-point scoring with SHAP factors, and the fast precomputed heatmap path."
+    },
+    {
+      "name": "Extract",
+      "item": [
+        {
+          "name": "Extract accidents from news",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"text\": \"A speeding truck hit a two-wheeler near Marathahalli bridge at 11pm...\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{aiBaseUrl}}/extract/news",
+              "host": [
+                "{{aiBaseUrl}}"
+              ],
+              "path": [
+                "extract",
+                "news"
+              ]
+            }
+          },
+          "response": []
+        }
+      ],
+      "description": "Optional / Phase 1. AI-assisted news extraction of accident records via Gemini. High-value demo only; fallback is manual curation."
+    }
+  ]
+}

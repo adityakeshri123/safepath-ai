@@ -1,0 +1,685 @@
+{
+  "info": {
+    "_postman_id": "043ccdb1-9070-435b-bb52-70160cea7cc9",
+    "name": "SafePath AI · road-intelligence-service",
+    "description": "Public /api/v1 contract for SafePath AI (Spring backend). The shared boundary between Android, the dashboard, and the backend. Mirrors `.claude/docs/04-api-spec.md` and `services/road-intelligence-service/openapi.yaml`. No auth for the hackathon (open endpoints). Uses environment variables: {{baseUrl}} = http://localhost:8080/api/v1, {{backendRoot}} = http://localhost:8080, {{hazardId}}.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "_exporter_id": "44145900"
+  },
+  "item": [
+    {
+      "name": "Risk",
+      "item": [
+        {
+          "name": "Score risk for points",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"points\": [\n    { \"id\": \"seg_123\", \"lat\": 12.9716, \"lng\": 77.5946 }\n  ],\n  \"context\": {\n    \"timestamp\": \"2026-07-01T21:30:00+05:30\",\n    \"weather\": \"rain\",\n    \"trafficDensity\": \"high\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/risk/score",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "risk",
+                "score"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · Silk Board scored (blackspot + active hazard)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"points\": [\n    { \"id\": \"seg_123\", \"lat\": 12.9716, \"lng\": 77.5946 }\n  ],\n  \"context\": {\n    \"timestamp\": \"2026-07-01T21:30:00+05:30\",\n    \"weather\": \"rain\",\n    \"trafficDensity\": \"high\"\n  }\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/risk/score",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "risk",
+                    "score"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"results\":[{\"id\":\"seg_silk_board\",\"riskScore\":9.1,\"riskLevel\":\"high\",\"factors\":[\"accident_blackspot\",\"active_hazard\"],\"factorDetail\":[{\"code\":\"accident_blackspot\",\"weight\":1.0,\"label\":\"Accident black spot\"},{\"code\":\"active_hazard\",\"weight\":0.0,\"label\":\"Active Hazard\"}]}]}"
+            }
+          ]
+        },
+        {
+          "name": "Get risk heatmap (bbox)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/risk/heatmap?bbox=77.60,12.90,77.68,12.96&time=2026-07-01T21:30:00+05:30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "risk",
+                "heatmap"
+              ],
+              "query": [
+                {
+                  "key": "bbox",
+                  "value": "77.60,12.90,77.68,12.96"
+                },
+                {
+                  "key": "time",
+                  "value": "2026-07-01T21:30:00+05:30"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · Bengaluru viewport (78 cells)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/risk/heatmap?bbox=77.60,12.90,77.68,12.96&time=2026-07-01T21:30:00+05:30",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "risk",
+                    "heatmap"
+                  ],
+                  "query": [
+                    {
+                      "key": "bbox",
+                      "value": "77.60,12.90,77.68,12.96"
+                    },
+                    {
+                      "key": "time",
+                      "value": "2026-07-01T21:30:00+05:30"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "value": "application/json",
+                  "key": "Content-Type"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"cells\":[{\"h3\":\"886189266bfffff\",\"riskScore\":8.0,\"riskLevel\":\"high\"},{\"h3\":\"8861892605fffff\",\"riskScore\":6.0,\"riskLevel\":\"medium\"},{\"h3\":\"88618920b1fffff\",\"riskScore\":5.6,\"riskLevel\":\"medium\"},{\"h3\":\"8861892541fffff\",\"riskScore\":5.6,\"riskLevel\":\"medium\"},{\"h3\":\"88618925c9fffff\",\"riskScore\":5.5,\"riskLevel\":\"medium\"},{\"h3\":\"886189254dfffff\",\"riskScore\":5.5,\"riskLevel\":\"medium\"},{\"h3\":\"886189242dfffff\",\"riskScore\":5.3,\"riskLevel\":\"medium\"},{\"h3\":\"886189254bfffff\",\"riskScore\":5.0,\"riskLevel\":\"medium\"},{\"h3\":\"8861892423fffff\",\"riskScore\":4.9,\"riskLevel\":\"medium\"},{\"h3\":\"886189272bfffff\",\"riskScore\":4.8,\"riskLevel\":\"medium\"},{\"h3\":\"8861892e0dfffff\",\"riskScore\":4.6,\"riskLevel\":\"medium\"},{\"h3\":\"8861892e63fffff\",\"riskScore\":4.6,\"riskLevel\":\"medium\"},{\"h3\":\"88618925c5fffff\",\"riskScore\":4.5,\"riskLevel\":\"medium\"},{\"h3\":\"88618925e9fffff\",\"riskScore\":4.4,\"riskLevel\":\"medium\"},{\"h3\":\"8861892e6bfffff\",\"riskScore\":4.2,\"riskLevel\":\"medium\"},{\"h3\":\"8861892667fffff\",\"riskScore\":4.1,\"riskLevel\":\"medium\"},{\"h3\":\"8861892707fffff\",\"riskScore\":4.0,\"riskLevel\":\"medium\"},{\"h3\":\"8861892435fffff\",\"riskScore\":3.9,\"riskLevel\":\"low\"},{\"h3\":\"88618925c1fffff\",\"riskScore\":3.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892467fffff\",\"riskScore\":3.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892739fffff\",\"riskScore\":3.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892465fffff\",\"riskScore\":3.6,\"riskLevel\":\"low\"},{\"h3\":\"8861892e05fffff\",\"riskScore\":3.6,\"riskLevel\":\"low\"},{\"h3\":\"88618925cbfffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892549fffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"88618925ebfffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892e01fffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"88618925cdfffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892607fffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892429fffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892731fffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892543fffff\",\"riskScore\":3.3,\"riskLevel\":\"low\"},{\"h3\":\"886189255bfffff\",\"riskScore\":3.3,\"riskLevel\":\"low\"},{\"h3\":\"88618920b3fffff\",\"riskScore\":3.2,\"riskLevel\":\"low\"},{\"h3\":\"8861892553fffff\",\"riskScore\":3.2,\"riskLevel\":\"low\"},{\"h3\":\"886189262bfffff\",\"riskScore\":3.1,\"riskLevel\":\"low\"},{\"h3\":\"8861892421fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892547fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892569fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892513fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"88618920b7fffff\",\"riskScore\":2.9,\"riskLevel\":\"low\"},{\"h3\":\"8861892735fffff\",\"riskScore\":2.9,\"riskLevel\":\"low\"},{\"h3\":\"8861892629fffff\",\"riskScore\":2.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892723fffff\",\"riskScore\":2.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892427fffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"886189263dfffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"8861892551fffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"886189273dfffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"88618920bbfffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892e59fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892669fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892661fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892705fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892e61fffff\",\"riskScore\":2.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892601fffff\",\"riskScore\":2.3,\"riskLevel\":\"low\"},{\"h3\":\"8861892545fffff\",\"riskScore\":2.0,\"riskLevel\":\"low\"},{\"h3\":\"88618920b5fffff\",\"riskScore\":1.9,\"riskLevel\":\"low\"},{\"h3\":\"8861892603fffff\",\"riskScore\":1.9,\"riskLevel\":\"low\"},{\"h3\":\"886189256dfffff\",\"riskScore\":1.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892663fffff\",\"riskScore\":1.8,\"riskLevel\":\"low\"},{\"h3\":\"886189251bfffff\",\"riskScore\":1.7,\"riskLevel\":\"low\"},{\"h3\":\"88618920bdfffff\",\"riskScore\":1.7,\"riskLevel\":\"low\"},{\"h3\":\"8861892e07fffff\",\"riskScore\":1.7,\"riskLevel\":\"low\"},{\"h3\":\"88618920b9fffff\",\"riskScore\":1.6,\"riskLevel\":\"low\"},{\"h3\":\"8861892425fffff\",\"riskScore\":1.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892727fffff\",\"riskScore\":1.5,\"riskLevel\":\"low\"},{\"h3\":\"886189260dfffff\",\"riskScore\":1.4,\"riskLevel\":\"low\"},{\"h3\":\"886189209bfffff\",\"riskScore\":1.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892665fffff\",\"riskScore\":1.3,\"riskLevel\":\"low\"},{\"h3\":\"8861892517fffff\",\"riskScore\":1.2,\"riskLevel\":\"low\"},{\"h3\":\"8861892509fffff\",\"riskScore\":1.1,\"riskLevel\":\"low\"},{\"h3\":\"886189256bfffff\",\"riskScore\":1.1,\"riskLevel\":\"low\"},{\"h3\":\"886189250dfffff\",\"riskScore\":1.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892639fffff\",\"riskScore\":1.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892e09fffff\",\"riskScore\":1.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892e47fffff\",\"riskScore\":0.7,\"riskLevel\":\"low\"},{\"h3\":\"886189255dfffff\",\"riskScore\":0.3,\"riskLevel\":\"low\"},{\"h3\":\"8861892721fffff\",\"riskScore\":0.3,\"riskLevel\":\"low\"}],\"generatedAt\":\"2026-07-02T10:39:11.433899219Z\",\"ttlSeconds\":900}"
+            }
+          ]
+        }
+      ],
+      "description": "Risk scoring and heatmap tiles."
+    },
+    {
+      "name": "Route",
+      "item": [
+        {
+          "name": "Get safe route",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"origin\": { \"lat\": 12.9716, \"lng\": 77.5946 },\n  \"destination\": { \"lat\": 13.0100, \"lng\": 77.6400 },\n  \"context\": { \"timestamp\": \"2026-07-01T21:30:00+05:30\" },\n  \"preference\": \"balanced\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/route/safe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "route",
+                "safe"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · Fastest vs Safest (Koramangala → E-City)",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"origin\": { \"lat\": 12.9716, \"lng\": 77.5946 },\n  \"destination\": { \"lat\": 13.0100, \"lng\": 77.6400 },\n  \"context\": { \"timestamp\": \"2026-07-01T21:30:00+05:30\" },\n  \"preference\": \"balanced\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/route/safe",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "route",
+                    "safe"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"routes\":[{\"id\":\"route_fast\",\"label\":\"Fastest\",\"polyline\":\"_l}mAc`xxMfw@iUfw@iUfw@iUfw@iUfw@iUfw@iUfw@iUfw@iUfw@iUfw@iU\",\"etaMinutes\":31,\"distanceKm\":13.4,\"riskScore\":1.9,\"riskSegments\":[{\"polyline\":\"wqmmA}h~xMfw@iU\",\"riskLevel\":\"high\"}]},{\"id\":\"route_safe\",\"label\":\"Safest\",\"polyline\":\"_l}mAc`xxMtcA~GlbAzDb`AB||@}Ffy@kPfu@gZpq@uc@jn@wk@`l@oq@xj@st@\",\"etaMinutes\":36,\"distanceKm\":15.6,\"riskScore\":1.9,\"riskSegments\":[{\"polyline\":\"iemmAsi}xMxj@st@\",\"riskLevel\":\"high\"}],\"recommended\":true}]}"
+            }
+          ]
+        }
+      ],
+      "description": "Safer-route candidates with cumulative risk and a recommendation."
+    },
+    {
+      "name": "Hazards",
+      "item": [
+        {
+          "name": "Report a hazard",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lat\": 12.9716,\n  \"lng\": 77.5946,\n  \"type\": \"waterlogging\",\n  \"description\": \"Knee-deep water near underpass\",\n  \"reportedAt\": \"2026-07-01T21:30:00+05:30\",\n  \"clientId\": \"device-uuid\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/hazards",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "hazards"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "201 · Hazard created",
+              "originalRequest": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"lat\": 12.9716,\n  \"lng\": 77.5946,\n  \"type\": \"waterlogging\",\n  \"description\": \"Knee-deep water near underpass\",\n  \"reportedAt\": \"2026-07-01T21:30:00+05:30\",\n  \"clientId\": \"device-uuid\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{baseUrl}}/hazards",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "hazards"
+                  ]
+                }
+              },
+              "status": "Created",
+              "code": 201,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"id\":\"8cf3c234-24c7-4d1e-9cf2-ace597c6e9a4\",\"status\":\"active\"}"
+            }
+          ]
+        },
+        {
+          "name": "List hazards (bbox + since)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/hazards?bbox=77.60,12.90,77.68,12.96&since=2026-07-01T00:00:00+05:30",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "hazards"
+              ],
+              "query": [
+                {
+                  "key": "bbox",
+                  "value": "77.60,12.90,77.68,12.96"
+                },
+                {
+                  "key": "since",
+                  "value": "2026-07-01T00:00:00+05:30"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · 7 seeded demo hazards",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/hazards?bbox=77.60,12.90,77.68,12.96&since=2026-07-01T00:00:00+05:30",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "hazards"
+                  ],
+                  "query": [
+                    {
+                      "key": "bbox",
+                      "value": "77.60,12.90,77.68,12.96"
+                    },
+                    {
+                      "key": "since",
+                      "value": "2026-07-01T00:00:00+05:30"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"hazards\":[{\"id\":\"33de8c4f-fdaa-4fd1-995c-9947b87ad150\",\"lat\":12.9169,\"lng\":77.6242,\"type\":\"waterlogging\",\"votes\":6,\"status\":\"active\"},{\"id\":\"94313a8d-2817-4087-9a10-bb40a58ecb47\",\"lat\":12.9263,\"lng\":77.6759,\"type\":\"accident\",\"votes\":8,\"status\":\"active\"},{\"id\":\"534f5167-b39c-46f9-8378-baf6c825c4c2\",\"lat\":12.9557,\"lng\":77.7006,\"type\":\"pothole\",\"votes\":3,\"status\":\"active\"},{\"id\":\"803cc18e-07e1-4b12-83a2-cda21f3b7432\",\"lat\":12.9354,\"lng\":77.6966,\"type\":\"construction\",\"votes\":5,\"status\":\"active\"},{\"id\":\"c34efe12-df62-4525-b8bd-4df56fe6ffdc\",\"lat\":12.9124,\"lng\":77.6449,\"type\":\"waterlogging\",\"votes\":5,\"status\":\"active\"},{\"id\":\"641af952-54bb-4e65-b25f-9003515dac93\",\"lat\":12.9355,\"lng\":77.6248,\"type\":\"pothole\",\"votes\":2,\"status\":\"active\"},{\"id\":\"875c745d-63a4-411f-99f5-5490a3b0a786\",\"lat\":12.8455,\"lng\":77.6605,\"type\":\"poor_visibility\",\"votes\":4,\"status\":\"active\"}]}"
+            }
+          ]
+        },
+        {
+          "name": "Vote on a hazard",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/hazards/{{hazardId}}/vote",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "hazards",
+                "{{hazardId}}",
+                "vote"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · Vote counted",
+              "originalRequest": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/hazards/{{hazardId}}/vote",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "hazards",
+                    "{{hazardId}}",
+                    "vote"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"id\":\"33de8c4f-fdaa-4fd1-995c-9947b87ad150\",\"votes\":7,\"status\":\"active\"}"
+            }
+          ]
+        }
+      ],
+      "description": "Community hazard reports, listing, and crowd-validation votes."
+    },
+    {
+      "name": "Dashboard",
+      "item": [
+        {
+          "name": "Get dashboard summary",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard/summary?region=bengaluru&from=2026-06-01&to=2026-07-01",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dashboard",
+                "summary"
+              ],
+              "query": [
+                {
+                  "key": "region",
+                  "value": "bengaluru"
+                },
+                {
+                  "key": "from",
+                  "value": "2026-06-01"
+                },
+                {
+                  "key": "to",
+                  "value": "2026-07-01"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · Bengaluru summary (Silk Board top)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/dashboard/summary?region=bengaluru&from=2026-06-01&to=2026-07-01",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "dashboard",
+                    "summary"
+                  ],
+                  "query": [
+                    {
+                      "key": "region",
+                      "value": "bengaluru"
+                    },
+                    {
+                      "key": "from",
+                      "value": "2026-06-01"
+                    },
+                    {
+                      "key": "to",
+                      "value": "2026-07-01"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"totalHighRiskSegments\":1,\"activeHazards\":7,\"topBlackSpots\":[{\"id\":\"bs_silk_board_orr_00\",\"name\":\"Silk Board Junction\",\"riskScore\":9.5,\"accidents\":142},{\"id\":\"bs_electronic_city_04\",\"name\":\"Electronic City Hosur Rd\",\"riskScore\":9.3,\"accidents\":131},{\"id\":\"bs_kr_puram_orr_12\",\"name\":\"KR Puram Tin Factory\",\"riskScore\":8.5,\"accidents\":126}],\"trend\":[{\"date\":\"2026-06-28\",\"avgRisk\":1.6},{\"date\":\"2026-06-29\",\"avgRisk\":2.0},{\"date\":\"2026-06-30\",\"avgRisk\":1.7},{\"date\":\"2026-07-01\",\"avgRisk\":2.3}]}"
+            }
+          ]
+        },
+        {
+          "name": "Get dashboard heatmap",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard/heatmap?region=bengaluru",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dashboard",
+                "heatmap"
+              ],
+              "query": [
+                {
+                  "key": "region",
+                  "value": "bengaluru"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · Bengaluru region (90 cells)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/dashboard/heatmap?region=bengaluru",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "dashboard",
+                    "heatmap"
+                  ],
+                  "query": [
+                    {
+                      "key": "region",
+                      "value": "bengaluru"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"cells\":[{\"h3\":\"886189266bfffff\",\"riskScore\":8.0,\"riskLevel\":\"high\"},{\"h3\":\"8861892cd7fffff\",\"riskScore\":6.2,\"riskLevel\":\"medium\"},{\"h3\":\"8861892605fffff\",\"riskScore\":6.0,\"riskLevel\":\"medium\"},{\"h3\":\"8861892c8bfffff\",\"riskScore\":5.9,\"riskLevel\":\"medium\"},{\"h3\":\"88618920b1fffff\",\"riskScore\":5.6,\"riskLevel\":\"medium\"},{\"h3\":\"8861892541fffff\",\"riskScore\":5.6,\"riskLevel\":\"medium\"},{\"h3\":\"88618925c9fffff\",\"riskScore\":5.5,\"riskLevel\":\"medium\"},{\"h3\":\"886189254dfffff\",\"riskScore\":5.5,\"riskLevel\":\"medium\"},{\"h3\":\"886189242dfffff\",\"riskScore\":5.3,\"riskLevel\":\"medium\"},{\"h3\":\"886189254bfffff\",\"riskScore\":5.0,\"riskLevel\":\"medium\"},{\"h3\":\"8861892423fffff\",\"riskScore\":4.9,\"riskLevel\":\"medium\"},{\"h3\":\"886189272bfffff\",\"riskScore\":4.8,\"riskLevel\":\"medium\"},{\"h3\":\"8861892e0dfffff\",\"riskScore\":4.6,\"riskLevel\":\"medium\"},{\"h3\":\"8861892e63fffff\",\"riskScore\":4.6,\"riskLevel\":\"medium\"},{\"h3\":\"88618925c5fffff\",\"riskScore\":4.5,\"riskLevel\":\"medium\"},{\"h3\":\"88618925e9fffff\",\"riskScore\":4.4,\"riskLevel\":\"medium\"},{\"h3\":\"8861892e6bfffff\",\"riskScore\":4.2,\"riskLevel\":\"medium\"},{\"h3\":\"8861892667fffff\",\"riskScore\":4.1,\"riskLevel\":\"medium\"},{\"h3\":\"8861892c9dfffff\",\"riskScore\":4.1,\"riskLevel\":\"medium\"},{\"h3\":\"8861892707fffff\",\"riskScore\":4.0,\"riskLevel\":\"medium\"},{\"h3\":\"8861892435fffff\",\"riskScore\":3.9,\"riskLevel\":\"low\"},{\"h3\":\"88618925c1fffff\",\"riskScore\":3.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892467fffff\",\"riskScore\":3.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892739fffff\",\"riskScore\":3.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892c89fffff\",\"riskScore\":3.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892465fffff\",\"riskScore\":3.6,\"riskLevel\":\"low\"},{\"h3\":\"8861892e05fffff\",\"riskScore\":3.6,\"riskLevel\":\"low\"},{\"h3\":\"88618925cbfffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892549fffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"88618925ebfffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892e01fffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892e2bfffff\",\"riskScore\":3.5,\"riskLevel\":\"low\"},{\"h3\":\"88618925cdfffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892607fffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892429fffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892731fffff\",\"riskScore\":3.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892543fffff\",\"riskScore\":3.3,\"riskLevel\":\"low\"},{\"h3\":\"886189255bfffff\",\"riskScore\":3.3,\"riskLevel\":\"low\"},{\"h3\":\"88618920b3fffff\",\"riskScore\":3.2,\"riskLevel\":\"low\"},{\"h3\":\"8861892553fffff\",\"riskScore\":3.2,\"riskLevel\":\"low\"},{\"h3\":\"8861892c99fffff\",\"riskScore\":3.2,\"riskLevel\":\"low\"},{\"h3\":\"886189262bfffff\",\"riskScore\":3.1,\"riskLevel\":\"low\"},{\"h3\":\"8861892e29fffff\",\"riskScore\":3.1,\"riskLevel\":\"low\"},{\"h3\":\"8861892cd5fffff\",\"riskScore\":3.1,\"riskLevel\":\"low\"},{\"h3\":\"8861892c83fffff\",\"riskScore\":3.1,\"riskLevel\":\"low\"},{\"h3\":\"8861892421fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892547fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892569fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892513fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892e61fffff\",\"riskScore\":3.0,\"riskLevel\":\"low\"},{\"h3\":\"88618920b7fffff\",\"riskScore\":2.9,\"riskLevel\":\"low\"},{\"h3\":\"8861892735fffff\",\"riskScore\":2.9,\"riskLevel\":\"low\"},{\"h3\":\"8861892629fffff\",\"riskScore\":2.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892723fffff\",\"riskScore\":2.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892427fffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"886189263dfffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"8861892551fffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"886189273dfffff\",\"riskScore\":2.6,\"riskLevel\":\"low\"},{\"h3\":\"88618920bbfffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892e59fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892669fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892661fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892705fffff\",\"riskScore\":2.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892601fffff\",\"riskScore\":2.3,\"riskLevel\":\"low\"},{\"h3\":\"8861892545fffff\",\"riskScore\":2.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892c81fffff\",\"riskScore\":2.0,\"riskLevel\":\"low\"},{\"h3\":\"88618920b5fffff\",\"riskScore\":1.9,\"riskLevel\":\"low\"},{\"h3\":\"8861892603fffff\",\"riskScore\":1.9,\"riskLevel\":\"low\"},{\"h3\":\"8861892c95fffff\",\"riskScore\":1.9,\"riskLevel\":\"low\"},{\"h3\":\"886189256dfffff\",\"riskScore\":1.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892663fffff\",\"riskScore\":1.8,\"riskLevel\":\"low\"},{\"h3\":\"8861892e67fffff\",\"riskScore\":1.8,\"riskLevel\":\"low\"},{\"h3\":\"886189251bfffff\",\"riskScore\":1.7,\"riskLevel\":\"low\"},{\"h3\":\"88618920bdfffff\",\"riskScore\":1.7,\"riskLevel\":\"low\"},{\"h3\":\"8861892e07fffff\",\"riskScore\":1.7,\"riskLevel\":\"low\"},{\"h3\":\"88618920b9fffff\",\"riskScore\":1.6,\"riskLevel\":\"low\"},{\"h3\":\"8861892425fffff\",\"riskScore\":1.5,\"riskLevel\":\"low\"},{\"h3\":\"8861892727fffff\",\"riskScore\":1.5,\"riskLevel\":\"low\"},{\"h3\":\"886189260dfffff\",\"riskScore\":1.4,\"riskLevel\":\"low\"},{\"h3\":\"886189209bfffff\",\"riskScore\":1.4,\"riskLevel\":\"low\"},{\"h3\":\"8861892665fffff\",\"riskScore\":1.3,\"riskLevel\":\"low\"},{\"h3\":\"8861892517fffff\",\"riskScore\":1.2,\"riskLevel\":\"low\"},{\"h3\":\"8861892509fffff\",\"riskScore\":1.1,\"riskLevel\":\"low\"},{\"h3\":\"886189256bfffff\",\"riskScore\":1.1,\"riskLevel\":\"low\"},{\"h3\":\"886189250dfffff\",\"riskScore\":1.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892639fffff\",\"riskScore\":1.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892e09fffff\",\"riskScore\":1.0,\"riskLevel\":\"low\"},{\"h3\":\"8861892e47fffff\",\"riskScore\":0.7,\"riskLevel\":\"low\"},{\"h3\":\"886189255dfffff\",\"riskScore\":0.3,\"riskLevel\":\"low\"},{\"h3\":\"8861892721fffff\",\"riskScore\":0.3,\"riskLevel\":\"low\"}],\"generatedAt\":\"2026-07-02T10:39:12.238395677Z\",\"ttlSeconds\":900}"
+            }
+          ]
+        },
+        {
+          "name": "Get dashboard hazards (queue)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/dashboard/hazards?status=active",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "dashboard",
+                "hazards"
+              ],
+              "query": [
+                {
+                  "key": "status",
+                  "value": "active"
+                }
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · Active triage queue (7 hazards)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/dashboard/hazards?status=active",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "dashboard",
+                    "hazards"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "active"
+                    }
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "value": "application/json",
+                  "key": "Content-Type"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"hazards\":[{\"id\":\"33de8c4f-fdaa-4fd1-995c-9947b87ad150\",\"lat\":12.9169,\"lng\":77.6242,\"type\":\"waterlogging\",\"votes\":6,\"status\":\"active\"},{\"id\":\"94313a8d-2817-4087-9a10-bb40a58ecb47\",\"lat\":12.9263,\"lng\":77.6759,\"type\":\"accident\",\"votes\":8,\"status\":\"active\"},{\"id\":\"534f5167-b39c-46f9-8378-baf6c825c4c2\",\"lat\":12.9557,\"lng\":77.7006,\"type\":\"pothole\",\"votes\":3,\"status\":\"active\"},{\"id\":\"803cc18e-07e1-4b12-83a2-cda21f3b7432\",\"lat\":12.9354,\"lng\":77.6966,\"type\":\"construction\",\"votes\":5,\"status\":\"active\"},{\"id\":\"c34efe12-df62-4525-b8bd-4df56fe6ffdc\",\"lat\":12.9124,\"lng\":77.6449,\"type\":\"waterlogging\",\"votes\":5,\"status\":\"active\"},{\"id\":\"641af952-54bb-4e65-b25f-9003515dac93\",\"lat\":12.9355,\"lng\":77.6248,\"type\":\"pothole\",\"votes\":2,\"status\":\"active\"},{\"id\":\"875c745d-63a4-411f-99f5-5490a3b0a786\",\"lat\":12.8455,\"lng\":77.6605,\"type\":\"poor_visibility\",\"votes\":4,\"status\":\"active\"}]}"
+            }
+          ]
+        }
+      ],
+      "description": "Police / government dashboard: summary stats, wide-area heatmap, hazard triage queue."
+    },
+    {
+      "name": "Health",
+      "item": [
+        {
+          "name": "Actuator health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{backendRoot}}/actuator/health",
+              "host": [
+                "{{backendRoot}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            }
+          },
+          "response": [
+            {
+              "name": "200 · UP",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{backendRoot}}/actuator/health",
+                  "host": [
+                    "{{backendRoot}}"
+                  ],
+                  "path": [
+                    "actuator",
+                    "health"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "value": "application/json",
+                  "key": "Content-Type"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"status\":\"UP\"}"
+            }
+          ]
+        }
+      ],
+      "description": "Spring Boot Actuator health probe (backend root, not under /api/v1)."
+    }
+  ]
+}
