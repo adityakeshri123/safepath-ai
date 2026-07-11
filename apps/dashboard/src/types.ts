@@ -66,6 +66,7 @@ export interface HeatmapCell {
   h3: string; // H3 index string (decode with h3-js)
   riskScore: number; // 0–10
   riskLevel: RiskLevel;
+  factors?: string[]; // optional top-N factor codes (fixed vocabulary); may be [] or absent
 }
 
 /** Shape of GET /api/v1/risk/heatmap (and GET /api/v1/dashboard/heatmap). */
@@ -77,3 +78,21 @@ export interface HeatmapResponse {
 
 /** Map viewport bounding box: [minLng, minLat, maxLng, maxLat]. */
 export type BBox = [number, number, number, number];
+
+// ---- Model info: GET /api/v1/model/info --------------------------------
+
+/** Validation metrics for the risk model, measured on a held-out corridor. */
+export interface ModelMetrics {
+  mae: number; // mean absolute error, 0–10 scale
+  rmse: number; // root mean squared error, 0–10 scale
+  bandAccuracy: number; // fraction [0,1] — correct risk band on unseen roads
+  rocAucHigh: number; // fraction [0,1] — ROC AUC for the "high" band
+  holdoutArea: string; // slug of the corridor held out of training
+}
+
+/** Shape of GET /api/v1/model/info — model version + validation metrics. */
+export interface ModelInfo {
+  version: string;
+  trainedAt: string; // ISO timestamp
+  metrics: ModelMetrics;
+}

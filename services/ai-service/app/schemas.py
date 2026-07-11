@@ -129,6 +129,10 @@ class HeatmapCell(BaseModel):
     h3: str = Field(..., description="H3 cell index string.")
     riskScore: float = Field(..., description="Risk score in [0, 10].")
     riskLevel: RiskLevel = Field(..., description="Bucketed risk band.")
+    factors: list[FactorCode] = Field(
+        default_factory=list,
+        description="Top factor codes for this cell; may be empty.",
+    )
 
 
 class HeatmapResponse(BaseModel):
@@ -168,6 +172,11 @@ class NewsExtractResponse(BaseModel):
 class ModelMetrics(BaseModel):
     mae: float
     rmse: float
+    # Band-classification accuracy (% of held-out segments put in the correct
+    # low/med/high band) and ROC-AUC for "is this High-risk?" — the demo-facing
+    # accuracy numbers. Defaulted so an older metrics.json without them still loads.
+    band_accuracy: float = 0.0
+    roc_auc_high: float = 0.0
     holdout_area: str
 
 

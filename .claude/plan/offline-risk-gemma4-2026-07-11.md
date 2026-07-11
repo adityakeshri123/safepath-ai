@@ -192,3 +192,39 @@ exactly what an LLM is good at — unlike calibrated tabular regression. It fill
 the road ahead and Gemma still speaks the warning" is a strong offline-first wow, and it's
 *honest* because a real (XGBoost/cached) score drives it, with Gemma degrading gracefully only
 when there's genuinely no data.
+
+---
+
+## 9. Stage-1 result (2026-07-11) — Gemma-as-predictor: **NO** (decision resolved)
+
+Ran the config-driven spike (`training/spikes/gemma_predict_eval.py`) — Gemma scores a road from
+the SAME feature row XGBoost sees (rendered to neutral language; XGBoost score never leaked),
+ground truth = committed `models/risk-xgb.ubj`.
+
+- **Model:** `gemma-4-31b-it` (hosted, the *optimistic upper bound* — larger than on-device E2B).
+  Note: **E2B/E4B are not served on the hosted API** (on-device only); `gemma-4-26b-a4b-it`
+  returns `500 INTERNAL`. So `31b-it` is the only usable hosted Gemma 4.
+- **Sample:** small — 2 full points + 1 partial (the 31b's **23–36 s/call** latency truncated the
+  run at a wall-clock guard). n is thin, but effect sizes are large and consistent:
+
+| Point | XGBoost | Gemma (3 repeats) | Miss | Determinism |
+|---|---|---|---|---|
+| on_blackspot | 6.3 **medium** | 7.53 **high** (7.2/8.2/7.2) | +1.2, band ↑ | sd 0.47 |
+| near_blackspot | 4.8 **medium** | 6.17 **medium** (6.5/6.5/5.5) | +1.4, band ok | sd 0.47 |
+| away (low-risk) | 1.9 **low** | ~4.07 **medium** | +2.2, band ↑ | **band FLIPPED across repeats** |
+
+- **Calibration:** systematic **over-prediction** (+1.2 → +2.2, worst on low-risk roads) → false
+  alarms on safe roads. Band agreement ~33–50%.
+- **Determinism:** within-point stdev ≈ **0.47** (up to a full-point swing on identical input), and
+  a **band flip** across repeats on the low-risk point → heatmap flicker; two drivers, two risks.
+- **Latency:** 23–36 s/call hosted — unusable for per-segment real-time (on-device differs, but the
+  calibration/determinism faults remain).
+- (Pearson/Spearman = 1.00 in the auto-report is an **n=2 artifact** — ignore.)
+
+**Verdict:** confirms **XGBoost/TF-DF stays the predictor; Gemma is explainer + Tier-3 cold-start
+fallback only** — matching CLAUDE.md's rule. Hosted is the *optimistic ceiling*; the on-device E2B
+that would actually ship can only be **worse** on calibration/determinism. A larger sample would
+firm the exact numbers, not the direction. The genuinely decision-relevant next test is **Stage 2
+(real on-device E2B)** — but only for the *explainer/fallback* role, not as predictor.
+
+Report + data: `services/ai-service/training/spikes/out/gemma_eval_report.md` (+ `.csv`).

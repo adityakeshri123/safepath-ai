@@ -41,8 +41,12 @@ class ExplanationStore(private val dao: ExplanationCacheDao) {
      */
     suspend fun get(h3: String?): CachedExplanation? {
         if (h3.isNullOrBlank()) return null
-        dao.get(h3)?.let { return CachedExplanation(text = it.text, fromGemma = it.fromGemma) }
-        return cannedByCell[h3]
+        val raw = dao.get(h3)?.let { CachedExplanation(text = it.text, fromGemma = it.fromGemma) }
+            ?: cannedByCell[h3]
+            ?: return null
+        // Re-apply the spoken-length ceiling so wording cached before the cap was added
+        // (or any over-long canned entry) is still shortened for the sheet + TTS.
+        return raw.copy(text = GemmaExplainer.clampWords(raw.text, GemmaExplainer.MAX_WORDS))
     }
 
     /**
@@ -92,7 +96,7 @@ class ExplanationStore(private val dao: ExplanationCacheDao) {
          * (`accident_blackspot`, `junction`, `heavy_truck_traffic`).
          */
         const val SILK_BOARD_CANNED_TEXT =
-            "High-risk zone ahead — Silk Board Junction is a known accident black spot, " +
-                "a busy junction with heavy truck traffic. Slow down and stay alert."
+            "High-risk zone ahead — Silk Board Junction, a known accident black spot " +
+                "with heavy truck traffic. Slow down and stay alert."
     }
 }

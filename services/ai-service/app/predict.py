@@ -29,10 +29,16 @@ if TYPE_CHECKING:
 
 
 def level_for(score: float) -> RiskLevel:
-    """Bucket a 0-10 score into a RiskLevel (<4 low, <7 medium, else high)."""
-    if score < 4.0:
+    """Bucket a 0-10 score into a RiskLevel (<2 low, <4 medium, else high).
+
+    Re-banded 2026-07 (kept in sync with app.scoring + training.label): LOW < 2.0,
+    MEDIUM 2.0-<4.0, HIGH >= 4.0. The 0-10 numeric range is unchanged; only the
+    band thresholds moved so "high" flags roads near real danger while 8-10 stays
+    reserved for genuinely extreme spots.
+    """
+    if score < 2.0:
         return RiskLevel.LOW
-    if score < 7.0:
+    if score < 4.0:
         return RiskLevel.MEDIUM
     return RiskLevel.HIGH
 
@@ -59,65 +65,36 @@ def _factor_detail_from_shap(
     / speed …) so hotspots don't all read identically. A low-risk point with no
     risk-increasing feature returns NO factors, rather than a misleading blanket
     black-spot factor (the old behaviour that made every cell read the same).
+
+    Delegates the code selection to `training.factors.rank_factor_codes` — the
+    SINGLE source of truth shared with `training.precompute` (heatmap cell
+    `factors`) and `training.export_seed` (Postgres seed) so `/predict`, the
+    heatmap, and the DB never drift on which factors a point carries. This layer
+    only maps the chosen (code, weight) pairs onto the `FactorDetail` shape.
     """
-    from training.factors import cause_to_factor, feature_to_factor
+    from training.factors import rank_factor_codes
 
     contribs = model.shap_contributions(feature_row)
+    nearest_cause = nearest.cause if nearest is not None else None
+    chosen = rank_factor_codes(contribs, feature_row, nearest_cause, top_k)
 
-    # Rank features by contribution to *increasing* risk (positive SHAP first,
-    # then magnitude). Fallback importances are non-negative, which is fine.
-    ranked = sorted(contribs.items(), key=lambda kv: kv[1], reverse=True)
-
-    chosen: list[tuple[FactorCode, float]] = []
-    seen: set[FactorCode] = set()
-    near_blackspot = False
-    for feature_name, shap_val in ranked:
-        if shap_val <= 0:
-            continue
-        code_str = feature_to_factor(feature_name, feature_row)
-        if code_str is None:
-            continue
-        try:
-            code = FactorCode(code_str)
-        except ValueError:
-            continue
-        if code in seen:
-            continue
-        seen.add(code)
-        chosen.append((code, abs(float(shap_val))))
-        if code == FactorCode.ACCIDENT_BLACKSPOT:
-            near_blackspot = True
-        if len(chosen) >= top_k:
-            break
-
-    # Refine a "near a black spot" explanation with the spot's dominant cause so
-    # each hotspot surfaces a specific factor (Silk Board → high_traffic, a
-    # junction spot → junction) alongside the generic `accident_blackspot`.
-    if near_blackspot and nearest is not None and len(chosen) < top_k:
-        cause_code = cause_to_factor(nearest.cause)
-        if cause_code is not None:
-            try:
-                code = FactorCode(cause_code)
-            except ValueError:
-                code = None
-            if code is not None and code not in seen:
-                # Secondary weight sits below the primary black-spot contribution.
-                secondary = chosen[0][1] * 0.5 if chosen else 1.0
-                chosen.append((code, secondary))
-                seen.add(code)
-
-    # No risk-increasing feature mapped → a genuinely low-risk point (e.g. far
-    # from any black spot, clear conditions). Return no factors instead of a
-    # blanket `accident_blackspot`, so a low-risk cell never claims to be near a
-    # hotspot and the explanation varies cell-to-cell with the score.
+    # No risk-increasing feature mapped → a genuinely low-risk point. Return no
+    # factors instead of a blanket `accident_blackspot`, so a low-risk point never
+    # claims to be near a hotspot and the explanation varies with the score.
     if not chosen:
         return []
 
     total = sum(w for _, w in chosen) or 1.0
-    return [
-        FactorDetail(code=code, weight=round(w / total, 4), label=FACTOR_LABELS[code])
-        for code, w in chosen
-    ]
+    detail: list[FactorDetail] = []
+    for code_str, w in chosen:
+        try:
+            code = FactorCode(code_str)
+        except ValueError:  # pragma: no cover - rank_factor_codes only emits vocab
+            continue
+        detail.append(
+            FactorDetail(code=code, weight=round(w / total, 4), label=FACTOR_LABELS[code])
+        )
+    return detail
 
 
 def predict_point(
@@ -132,6 +109,37 @@ def predict_point(
     score = round(model.predict_score(feature_row), 1)
     detail = _factor_detail_from_shap(model, feature_row, nearest)
     return score, level_for(score), detail
+
+
+def _parse_factors(raw: object) -> list[FactorCode]:
+    """Parse a precomputed row's `factors` cell into a `list[FactorCode]`.
+
+    Tolerant by contract (doc-04 §2): the column may be missing, NaN/None, or an
+    empty string for a genuinely low-risk cell → `[]`. The stored form is a
+    `;`-joined string of factor codes (matching the Postgres seed CSV); any token
+    not in the fixed `FactorCode` vocabulary is skipped so an out-of-vocab value
+    never breaks the response.
+    """
+    if raw is None:
+        return []
+    # pandas stores a missing value as float NaN (NaN != NaN) — treat as empty.
+    if isinstance(raw, float) and raw != raw:
+        return []
+    text = str(raw).strip()
+    if not text:
+        return []
+    codes: list[FactorCode] = []
+    for token in text.split(";"):
+        token = token.strip()
+        if not token:
+            continue
+        try:
+            code = FactorCode(token)
+        except ValueError:
+            continue  # skip anything outside the frozen vocabulary
+        if code not in codes:
+            codes.append(code)
+    return codes
 
 
 def heatmap_cells(
@@ -163,6 +171,7 @@ def heatmap_cells(
             & (df["lng"] <= max_lng)
         ]
 
+    has_factors = "factors" in subset.columns
     cells: list[HeatmapCell] = []
     for _, r in subset.iterrows():
         score = float(r["riskScore"])
@@ -171,6 +180,9 @@ def heatmap_cells(
                 h3=str(r["h3"]),
                 riskScore=round(score, 1),
                 riskLevel=level_for(score),
+                # Top-N factor codes for offline on-device Gemma; [] when the
+                # precompute has no factors column (legacy) or the cell is low-risk.
+                factors=_parse_factors(r["factors"]) if has_factors else [],
             )
         )
     return cells

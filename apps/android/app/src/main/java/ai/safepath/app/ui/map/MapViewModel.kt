@@ -22,6 +22,13 @@ import ai.safepath.app.network.ConnectivityObserver
 import ai.safepath.app.voice.VoiceController
 import com.google.android.gms.maps.model.LatLng
 import com.google.android.gms.maps.model.LatLngBounds
+import com.google.android.libraries.places.api.Places
+import com.google.android.libraries.places.api.model.AutocompleteSessionToken
+import com.google.android.libraries.places.api.model.Place
+import com.google.android.libraries.places.api.model.RectangularBounds
+import com.google.android.libraries.places.api.net.FetchPlaceRequest
+import com.google.android.libraries.places.api.net.FindAutocompletePredictionsRequest
+import com.google.android.libraries.places.api.net.PlacesClient
 import com.google.maps.android.PolyUtil
 import com.google.maps.android.SphericalUtil
 import kotlinx.coroutines.Dispatchers
@@ -32,6 +39,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 import java.io.IOException
 
@@ -112,11 +120,19 @@ data class RouteUiState(
     val planning: Boolean get() = destination != null && !navigating
 }
 
-/** One destination match from the geocoder for the search bar's suggestion list. */
+/**
+ * One match for the search bar's suggestion list. Comes from Google Places autocomplete
+ * (ranked named places) when available, else the platform Geocoder fallback.
+ *
+ * A Places prediction carries no coordinates — only a [placeId] to resolve later — so [latLng]
+ * is null until [MapViewModel.fetchPlaceLatLng] fetches the picked place's Place Details. A
+ * Geocoder fallback row is the reverse: it already has [latLng] and no [placeId].
+ */
 data class SearchSuggestion(
     val title: String,
     val subtitle: String?,
-    val latLng: LatLng,
+    val latLng: LatLng?,
+    val placeId: String? = null,
 )
 
 /**
@@ -223,6 +239,31 @@ class MapViewModel @JvmOverloads constructor(
 
     /** Stable per-device UUID for offline-sync dedupe on hazard reports (contract `clientId`). */
     private val clientId: String = ClientId.get(application)
+
+    // --- Search type-ahead: Google Places (preferred) or the Geocoder fallback ---
+    /**
+     * Places client for the search bar's autocomplete, or null when Places isn't usable
+     * (blank [BuildConfig.MAPS_API_KEY] or [Places.initialize] never ran — see
+     * [ai.safepath.app.SafePathApplication]). Null flips the whole search path back to the
+     * platform [Geocoder] so the app still builds and runs.
+     */
+    private val placesClient: PlacesClient? =
+        if (BuildConfig.MAPS_API_KEY.isNotBlank() && Places.isInitialized()) {
+            runCatching { Places.createClient(application) }.getOrNull()
+        } else {
+            null
+        }
+
+    /** True when Google Places autocomplete is wired up; false ⇒ use the Geocoder fallback. */
+    private val placesAvailable: Boolean get() = placesClient != null
+
+    /**
+     * Google's billing session token: created when a fresh search starts, reused across every
+     * keystroke of [findAutocompletePredictions], and passed to [fetchPlace] on the pick — then
+     * nulled so the next search opens a new session (this is how Places bills a whole search as
+     * one unit). Null between searches; only ever touched from the main thread.
+     */
+    private var sessionToken: AutocompleteSessionToken? = null
 
     init {
         // Connectivity → offline banner; a transition back online flushes the report
@@ -493,7 +534,9 @@ class MapViewModel @JvmOverloads constructor(
             }.getOrNull()
 
             val level = result?.riskLevel ?: nearest.riskLevel
-            val factors = result?.factorLabels() ?: emptyList()
+            // Live factors when online; OFFLINE fall back to the cached cell's own factors
+            // (Route A payoff) so Gemma explains the real reasons, not just the bare level.
+            val factors = result?.factorLabels() ?: nearest.factorLabels()
             val score = result?.riskScore ?: nearest.riskScore
             val explanation = gemma.explain(score, level, factors)
             explanationStore.save(nearest.h3, explanation) // Gemma wording only; no-op for template
@@ -556,10 +599,12 @@ class MapViewModel @JvmOverloads constructor(
                 repository.score(lat = point.latitude, lng = point.longitude, id = cellHint?.h3)
             }.getOrNull()
 
-            // Backend unreachable → explain the cell hint's own (possibly cached) numbers.
+            // Backend unreachable → explain the cell hint's own (possibly cached) numbers,
+            // including its cached factors (Route A payoff) so the offline explanation names
+            // the real reasons instead of feeding Gemma an empty factor list.
             val level = result?.riskLevel ?: cellHint?.riskLevel ?: RiskLevel.UNKNOWN
             val score = result?.riskScore ?: cellHint?.riskScore ?: 0.0
-            val factors = result?.factorLabels() ?: emptyList()
+            val factors = result?.factorLabels() ?: cellHint?.factorLabels() ?: emptyList()
             val explanation = gemma.explain(score, level, factors)
             explanationStore.save(cellHint?.h3, explanation) // Gemma wording only
 
@@ -745,8 +790,10 @@ class MapViewModel @JvmOverloads constructor(
     fun useCurrentLocationAsOrigin() = setOrigin(null, "Your location")
 
     /** A picked suggestion becomes the trip start (Google-Maps two-field directions). */
-    fun setOriginFromSuggestion(suggestion: SearchSuggestion) =
-        setOrigin(suggestion.latLng, suggestion.title)
+    fun setOriginFromSuggestion(suggestion: SearchSuggestion) {
+        clearSuggestions()
+        resolveSuggestion(suggestion) { latLng -> setOrigin(latLng, suggestion.title) }
+    }
 
     /** Swap start ⇄ destination (the ⇅ button) and re-route. */
     fun swapEndpoints() {
@@ -854,9 +901,11 @@ class MapViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Debounced type-ahead for the search fields: geocode [query] into up to
-     * [MAX_SUGGESTIONS] Bengaluru-area matches shown under the active field. Geocoding is a
-     * platform lookup, not business logic; routing and risk scoring stay in the backend.
+     * Debounced type-ahead for the search fields: turn [query] into up to [MAX_SUGGESTIONS]
+     * Bengaluru-area matches shown under the active field. Prefers Google Places autocomplete
+     * (ranked named places, like the Maps search box) and falls back to the platform Geocoder.
+     * Either way it's a place lookup, not business logic — routing and risk scoring stay in the
+     * backend; a picked suggestion still funnels into the exact same [requestRoute] flow.
      */
     fun onSearchQueryChanged(query: String) {
         suggestJob?.cancel()
@@ -866,21 +915,105 @@ class MapViewModel @JvmOverloads constructor(
         }
         suggestJob = viewModelScope.launch {
             delay(SUGGEST_DEBOUNCE_MS)
-            // Ask for extra candidates because we hard-filter to the Bengaluru box below
-            // (the box passed to the Geocoder is only a *bias*, not a guarantee).
-            val suggestions = geocode(query, MAX_SUGGESTIONS * 3)
-                .filter { it.isWithinBengaluru() }
-                .map { it.toSearchSuggestion() }
-                .distinctBy { it.title to it.subtitle }
-                .take(MAX_SUGGESTIONS)
+            val suggestions = if (placesAvailable) {
+                autocomplete(query)
+            } else {
+                // Geocoder fallback. Ask for extra candidates because we hard-filter to the
+                // Bengaluru box below (the box passed to the Geocoder is only a *bias*).
+                geocode(query, MAX_SUGGESTIONS * 3)
+                    .filter { it.isWithinBengaluru() }
+                    .map { it.toSearchSuggestion() }
+                    .distinctBy { it.title to it.subtitle }
+                    .take(MAX_SUGGESTIONS)
+            }
             _uiState.update { it.copy(searchSuggestions = suggestions) }
         }
+    }
+
+    /**
+     * Google Places autocomplete for [query], biased to the greater-Bengaluru box and the `IN`
+     * country (same local intent as the old Geocoder bounding-box filter). Returns ranked NAMED
+     * places rather than postal-address rows. Predictions carry NO coordinates — [placeId] is
+     * resolved to a lat/lng on demand via [fetchPlaceLatLng] when the driver picks one. Reuses
+     * [sessionToken] across keystrokes so Google bills the whole search as one session. Any
+     * failure yields an empty list (the dropdown just stays empty). Runs on the caller's coroutine.
+     */
+    private suspend fun autocomplete(query: String): List<SearchSuggestion> {
+        val client = placesClient ?: return emptyList()
+        // A fresh search starts a new billing session; keystrokes within it reuse the token.
+        if (sessionToken == null) sessionToken = AutocompleteSessionToken.newInstance()
+        val request = FindAutocompletePredictionsRequest.builder()
+            .setQuery(query)
+            .setSessionToken(sessionToken)
+            .setLocationBias(
+                RectangularBounds.newInstance(
+                    LatLng(BLR_SOUTH_LAT, BLR_WEST_LNG), // southwest
+                    LatLng(BLR_NORTH_LAT, BLR_EAST_LNG), // northeast
+                ),
+            )
+            .setCountries("IN")
+            .build()
+        return runCatching {
+            client.findAutocompletePredictions(request).await().autocompletePredictions
+                .take(MAX_SUGGESTIONS)
+                .map { prediction ->
+                    SearchSuggestion(
+                        title = prediction.getPrimaryText(null).toString(),
+                        subtitle = prediction.getSecondaryText(null).toString(),
+                        latLng = null, // resolved lazily on pick (see fetchPlaceLatLng)
+                        placeId = prediction.placeId,
+                    )
+                }
+        }.getOrDefault(emptyList())
+    }
+
+    /**
+     * Resolve a Google [placeId] to its coordinates via Place Details, passing the current
+     * [sessionToken] (this "closes" the billing session started by [autocomplete]) and then
+     * clearing it so the next search opens a fresh session. Requests only LAT_LNG + NAME to keep
+     * the call cheap. Returns null on any failure. Runs on the caller's coroutine.
+     */
+    private suspend fun fetchPlaceLatLng(placeId: String): LatLng? {
+        val client = placesClient ?: return null
+        val request = FetchPlaceRequest.builder(placeId, listOf(Place.Field.LAT_LNG, Place.Field.NAME))
+            .setSessionToken(sessionToken)
+            .build()
+        val latLng = runCatching {
+            client.fetchPlace(request).await().place.latLng
+        }.getOrNull()
+        // A place has been picked → end the session so the next search is billed separately.
+        sessionToken = null
+        return latLng
     }
 
     /** A tapped suggestion becomes the destination — same flow as a long-press. */
     fun setDestinationFromSuggestion(suggestion: SearchSuggestion) {
         clearSuggestions()
-        requestRoute(suggestion.latLng, suggestion.title)
+        resolveSuggestion(suggestion) { latLng -> requestRoute(latLng, suggestion.title) }
+    }
+
+    /**
+     * Resolve a picked [suggestion] to coordinates, then hand them to [onResolved] (which sets
+     * the origin or requests a route). A Geocoder fallback row already carries its [latLng]; a
+     * Places prediction has none, so we [fetchPlaceLatLng] its [SearchSuggestion.placeId] (async,
+     * closing the autocomplete session). Unresolvable places surface a calm one-line error rather
+     * than crashing — routing/scoring downstream is unchanged.
+     */
+    private fun resolveSuggestion(suggestion: SearchSuggestion, onResolved: (LatLng) -> Unit) {
+        // Fallback path: coordinates already in hand (Geocoder row), so route immediately.
+        suggestion.latLng?.let { onResolved(it); return }
+        val placeId = suggestion.placeId ?: return
+        searchJob?.cancel()
+        searchJob = viewModelScope.launch {
+            val latLng = fetchPlaceLatLng(placeId)
+            if (latLng != null) {
+                onResolved(latLng)
+            } else {
+                _uiState.update {
+                    it.copy(route = it.route.copy(errorMessage = "Couldn't open that place — try another."))
+                }
+            }
+        }
     }
 
     /** Cancel any in-flight type-ahead and clear the suggestion dropdown. */
@@ -898,11 +1031,22 @@ class MapViewModel @JvmOverloads constructor(
             _uiState.update {
                 it.copy(route = it.route.copy(isLoading = true, errorMessage = null))
             }
-            // Prefer a match inside Bengaluru; fall back to the first result only if the
-            // box turns up nothing (rather than silently routing to a wrong-city namesake).
-            val candidates = geocode(query, MAX_SUGGESTIONS * 3)
-            val match = candidates.firstOrNull { it.isWithinBengaluru() } ?: candidates.firstOrNull()
-            if (match == null) {
+            // Resolve the query to a destination (label + coordinates) via Places when available,
+            // else the Geocoder. Either way it flows into the exact same requestRoute path.
+            val resolved: Pair<LatLng, String>? = if (placesAvailable) {
+                // Take the top-ranked autocomplete prediction, then fetch its coordinates.
+                autocomplete(query).firstOrNull()?.let { top ->
+                    val latLng = top.latLng ?: top.placeId?.let { fetchPlaceLatLng(it) }
+                    latLng?.let { it to top.title }
+                }
+            } else {
+                // Prefer a match inside Bengaluru; fall back to the first result only if the box
+                // turns up nothing (rather than silently routing to a wrong-city namesake).
+                val candidates = geocode(query, MAX_SUGGESTIONS * 3)
+                val match = candidates.firstOrNull { it.isWithinBengaluru() } ?: candidates.firstOrNull()
+                match?.let { LatLng(it.latitude, it.longitude) to it.toSearchSuggestion().title }
+            }
+            if (resolved == null) {
                 _uiState.update {
                     it.copy(
                         route = it.route.copy(
@@ -912,7 +1056,7 @@ class MapViewModel @JvmOverloads constructor(
                     )
                 }
             } else {
-                requestRoute(LatLng(match.latitude, match.longitude), match.toSearchSuggestion().title)
+                requestRoute(resolved.first, resolved.second)
             }
         }
     }

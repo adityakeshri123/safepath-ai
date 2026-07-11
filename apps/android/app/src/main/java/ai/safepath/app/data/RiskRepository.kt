@@ -110,6 +110,11 @@ class RiskRepository(
                     h3 = cell.h3,
                     riskScore = cell.riskScore,
                     riskLevel = cell.riskLevelRaw,
+                    // `;`-join the top-N factor codes (backend's own representation); store
+                    // null when empty so offline Gemma can explain this cell with real reasons.
+                    // `orEmpty()`: Gson bypasses Kotlin defaults, so a backend that omits
+                    // `factors` (e.g. pre-Route-A) leaves this null — guard it, don't NPE.
+                    factors = cell.factors.orEmpty().joinToString(";").ifEmpty { null },
                     fetchedAtEpochMs = fetchedAt,
                     ttlSeconds = ttlSeconds,
                 )

@@ -137,13 +137,27 @@ data class HeatmapResponse(
  *   centre on-device via the Uber H3 lib to position the overlay circle.
  * @param riskScore 0–10 continuous score from the model (rendered as an info label only).
  * @param riskLevelRaw the wire string; use [riskLevel] for the parsed enum.
+ * @param factors ordered top-N factor codes (same fixed vocabulary as `/risk/score`).
+ *   OPTIONAL — may be empty/absent. Cached in Room so on-device Gemma can EXPLAIN a cell
+ *   OFFLINE (when `/risk/score` is unreachable) with the real reasons, not a bare level.
  */
 data class HeatmapCell(
     @SerializedName("h3") val h3: String,
     @SerializedName("riskScore") val riskScore: Double = 0.0,
     @SerializedName("riskLevel") val riskLevelRaw: String? = null,
+    // Nullable on the wire: Gson bypasses this Kotlin default, so a backend response that
+    // omits `factors` (e.g. a pre-Route-A build) deserializes to null, not emptyList().
+    // Consumers use `orEmpty()` to stay null-safe.
+    @SerializedName("factors") val factors: List<String>? = emptyList(),
 ) {
     val riskLevel: RiskLevel get() = RiskLevel.fromWire(riskLevelRaw)
+
+    /**
+     * Human-readable factor labels for Gemma/UI — the offline mirror of
+     * [ScoreResult.factorLabels]. Maps the raw [factors] codes via [factorLabel] so the
+     * offline explanation path feeds Gemma the same friendly labels the live score path does.
+     */
+    fun factorLabels(): List<String> = factors.orEmpty().map(::factorLabel)
 }
 
 // --- POST /api/v1/route/safe -------------------------------------------------
@@ -209,9 +223,11 @@ data class RouteOption(
     /** Parsed overall risk level; falls back to bucketing [riskScore] if absent. */
     val riskLevel: RiskLevel
         get() = RiskLevel.fromWire(riskLevelRaw).takeIf { it != RiskLevel.UNKNOWN }
+            // Bands (0–10): LOW < 2 · MEDIUM [2,4) · HIGH ≥ 4 — matches the
+            // backend + ai-service level_for so a client fallback agrees with the wire value.
             ?: when {
-                riskScore >= 6.5 -> RiskLevel.HIGH
-                riskScore >= 3.5 -> RiskLevel.MEDIUM
+                riskScore >= 4.0 -> RiskLevel.HIGH
+                riskScore >= 2.0 -> RiskLevel.MEDIUM
                 else -> RiskLevel.LOW
             }
 }

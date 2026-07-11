@@ -7,6 +7,7 @@ import type {
   HazardListResponse,
   HazardStatus,
   HeatmapResponse,
+  ModelInfo,
 } from '../types';
 
 /**
@@ -81,4 +82,9 @@ export function getHeatmap(bbox: BBox, time?: string): Promise<HeatmapResponse> 
   const query = new URLSearchParams({ bbox: bbox.join(',') });
   if (time) query.set('time', time);
   return getJson<HeatmapResponse>(`/risk/heatmap?${query.toString()}`);
+}
+
+/** GET /api/v1/model/info — risk model version + validation metrics. */
+export function getModelInfo(): Promise<ModelInfo> {
+  return getJson<ModelInfo>('/model/info');
 }

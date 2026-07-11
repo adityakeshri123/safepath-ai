@@ -218,36 +218,22 @@ def _load_or_train_model(feature_order_out: list):
     return model, list(FEATURE_ORDER)
 
 
-def _top_factor_codes(shap_row, feature_order, feature_row, top_k=_TOP_FACTORS):
-    """Rank features by +SHAP, map to FactorCodes (same logic as /predict).
+def _top_factor_codes(shap_row, feature_order, feature_row, nearest_cause=None, top_k=_TOP_FACTORS):
+    """Rank features by +SHAP → FactorCodes via the shared `rank_factor_codes`.
 
     `shap_row` is the SHAP value array (or importance vector) for this row,
-    aligned with `feature_order`. Returns an ordered, de-duped list of factor
-    code strings.
+    aligned with `feature_order`; `nearest_cause` is the dominant cause of the
+    segment's nearest curated black spot (for the hotspot refinement). Delegates
+    to `training.factors.rank_factor_codes` — the SAME selection `/predict`
+    (app/predict.py) and the heatmap precompute (training/precompute.py) use, so
+    the seed CSV never drifts from the parquet. Returns an ordered, de-duped list
+    of factor code strings (empty for a genuinely low-risk row).
     """
-    from .factors import feature_to_factor
+    from .factors import rank_factor_codes
 
-    ranked = sorted(
-        ((feature_order[i], float(shap_row[i])) for i in range(len(feature_order))),
-        key=lambda kv: kv[1],
-        reverse=True,
-    )
-    chosen: list[str] = []
-    seen: set[str] = set()
-    for feature_name, shap_val in ranked:
-        if shap_val <= 0:
-            continue
-        code = feature_to_factor(feature_name, feature_row)
-        if code is None or code in seen:
-            continue
-        seen.add(code)
-        chosen.append(code)
-        if len(chosen) >= top_k:
-            break
-    # A low-risk row with no risk-increasing feature emits NO factors (mirrors
-    # the serving fallback in app/predict.py) rather than a blanket black-spot
-    # factor — keeps the stored explanation honest and consistent with /predict.
-    return chosen
+    contribs = {feature_order[i]: float(shap_row[i]) for i in range(len(feature_order))}
+    chosen = rank_factor_codes(contribs, feature_row, nearest_cause, top_k)
+    return [code for code, _weight in chosen]
 
 
 def build_precomputed_risk_rows() -> list[dict]:
@@ -258,10 +244,12 @@ def build_precomputed_risk_rows() -> list[dict]:
     """
     import numpy as np
 
+    from .blackspots import load_blackspots
     from .features import context_features, segment_static_dict
     from .label import level_for
     from .osm import load_segments
     from .precompute import _h3_index
+    from .synth import nearest_blackspot
 
     feature_order: list[str] = []
     model, feature_order = _load_or_train_model(feature_order)
@@ -283,6 +271,13 @@ def build_precomputed_risk_rows() -> list[dict]:
         )
 
     segments = load_segments(seed=SEED, verbose=False)
+
+    # Nearest black-spot cause per segment (bucket-independent) → same hotspot
+    # refinement `/predict` and `precompute` apply, so the seed factors match.
+    spots = load_blackspots()
+    nearest_cause_by_seg = {
+        seg.seg_id: nearest_blackspot(seg.lat, seg.lng, spots)[1].cause for seg in segments
+    }
 
     rows: list[dict] = []
     for bucket, (hour, weekday, weather, traffic) in _BUCKET_CONTEXTS.items():
@@ -309,7 +304,12 @@ def build_precomputed_risk_rows() -> list[dict]:
         for i, seg in enumerate(segments):
             score = float(max(0.0, min(10.0, preds[i])))
             score = round(score, 1)
-            codes = _top_factor_codes(shap_values[i], feature_order, feature_rows[i])
+            codes = _top_factor_codes(
+                shap_values[i],
+                feature_order,
+                feature_rows[i],
+                nearest_cause_by_seg.get(seg.seg_id),
+            )
             rows.append(
                 {
                     "segment_id": seg.seg_id,

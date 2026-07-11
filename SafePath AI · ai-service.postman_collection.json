@@ -49,7 +49,36 @@
               ]
             }
           },
-          "response": []
+          "response": [
+            {
+              "name": "200 · Model metrics (real model)",
+              "originalRequest": {
+                "method": "GET",
+                "header": [],
+                "url": {
+                  "raw": "{{aiBaseUrl}}/model/info",
+                  "host": [
+                    "{{aiBaseUrl}}"
+                  ],
+                  "path": [
+                    "model",
+                    "info"
+                  ]
+                }
+              },
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [
+                {
+                  "value": "application/json",
+                  "key": "Content-Type"
+                }
+              ],
+              "cookie": [],
+              "body": "{\"version\": \"2026.07.11\", \"trainedAt\": \"2026-07-11T14:37:35Z\", \"features\": [\"road_type\", \"lanes\", \"speed_limit\", \"junction\", \"distance_to_nearest_blackspot\", \"...\"], \"metrics\": {\"mae\": 0.2406, \"rmse\": 0.3075, \"band_accuracy\": 0.965, \"roc_auc_high\": 0.9989, \"holdout_area\": \"electronic_city\"}, \"factorVocabulary\": [\"poor_lighting\", \"heavy_truck_traffic\", \"...\"]}"
+            }
+          ]
         }
       ],
       "description": "Model transparency metadata for the demo."

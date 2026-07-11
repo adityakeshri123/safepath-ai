@@ -24,6 +24,13 @@ data class HeatmapCellEntity(
     val riskScore: Double,
     /** Wire risk level string (low | medium | high) exactly as the backend sent it. */
     val riskLevel: String?,
+    /**
+     * The cell's top-N factor codes, `;`-joined into one string (Room can't store a
+     * `List<String>` directly, and `;` matches the backend's own join). Null/blank when the
+     * backend sent no factors. Kept so on-device Gemma can EXPLAIN this cell OFFLINE — see
+     * [toCell] which splits it back to the DTO's `factors` list.
+     */
+    val factors: String? = null,
     /** Epoch millis the cell's data was generated/fetched (anchor for the TTL). */
     val fetchedAtEpochMs: Long,
     /** The response's `ttlSeconds` — how long to trust this cell offline. */
@@ -33,8 +40,13 @@ data class HeatmapCellEntity(
     fun isExpired(nowEpochMs: Long): Boolean =
         nowEpochMs > fetchedAtEpochMs + ttlSeconds * 1000
 
-    /** Back to the wire DTO the rest of the app renders. */
-    fun toCell(): HeatmapCell = HeatmapCell(h3 = h3, riskScore = riskScore, riskLevelRaw = riskLevel)
+    /** Back to the wire DTO the rest of the app renders (splitting `factors` back to a list). */
+    fun toCell(): HeatmapCell = HeatmapCell(
+        h3 = h3,
+        riskScore = riskScore,
+        riskLevelRaw = riskLevel,
+        factors = factors?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList(),
+    )
 }
 
 /** Room DAO for the offline heatmap-cell cache. */

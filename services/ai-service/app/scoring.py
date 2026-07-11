@@ -68,10 +68,14 @@ def score_point(lat: float, lng: float, context: Context | None = None) -> float
 
 
 def level_for(score: float) -> RiskLevel:
-    """Bucket a 0–10 score into a RiskLevel (<4 low, <7 medium, else high)."""
-    if score < 4.0:
+    """Bucket a 0–10 score into a RiskLevel (<2 low, <4 medium, else high).
+
+    Re-banded 2026-07 to match app.predict + training.label: LOW < 2.0,
+    MEDIUM 2.0-<4.0, HIGH >= 4.0. Numeric range stays 0–10; only bands moved.
+    """
+    if score < 2.0:
         return RiskLevel.LOW
-    if score < 7.0:
+    if score < 4.0:
         return RiskLevel.MEDIUM
     return RiskLevel.HIGH
 
