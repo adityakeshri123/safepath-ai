@@ -93,3 +93,31 @@ def feature_to_factor(feature_name: str, row: dict[str, float]) -> str | None:
         return None
 
     return None
+
+
+# Map a curated black spot's dominant `cause` (blackspots.csv) onto a factor
+# code. Lets a point NEAR a real hotspot surface a SPOT-SPECIFIC secondary
+# factor (junction vs heavy truck vs speed) instead of every hotspot reading as
+# the generic `accident_blackspot`. Kept as a small closed table so the factor
+# vocabulary stays fixed (doc 03/04) and Gemma prompts stay stable.
+_CAUSE_TO_FACTOR: dict[str, str] = {
+    "junction_conflict": JUNCTION,
+    "congestion_merge": HIGH_TRAFFIC,
+    "lane_merge": HIGH_TRAFFIC,
+    "heavy_truck_traffic": HEAVY_TRUCK_TRAFFIC,
+    "overspeeding": HIGH_SPEED_ZONE,
+    "high_speed_zone": HIGH_SPEED_ZONE,
+    "narrow_road": NARROW_ROAD,
+}
+
+
+def cause_to_factor(cause: str | None) -> str | None:
+    """Resolve a curated black spot's dominant cause to a FactorCode string.
+
+    Returns None for generic/aggregate causes (e.g. `reported_crashes`,
+    `pedestrian`) that have no specific factor in the closed vocabulary — the
+    caller then just keeps the generic `accident_blackspot`.
+    """
+    if not cause:
+        return None
+    return _CAUSE_TO_FACTOR.get(cause.strip().lower())

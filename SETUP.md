@@ -116,7 +116,7 @@ The app is **not** part of `docker compose`; run it from Android Studio.
 3. **Backend URL:** the app points at `API_BASE_URL`. For the **emulator** use
    `http://10.0.2.2:8080/api/v1`; for a **physical device** use your laptop's LAN IP
    (`http://192.168.x.x:8080/api/v1`) on the same Wi-Fi. Make sure the backend is running.
-4. **Gemma model:** download the Gemma 3 1B bundle (per the ai-experience phase) and place
+4. **Gemma model:** download the Gemma 4 (E2B) bundle (per the ai-experience phase) and place
    it where the app expects (assets or app storage). See `.claude/plan/phase-2-ai-experience.md`.
 5. Run on a device/emulator.
 

@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -17,10 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -53,18 +59,19 @@ fun RouteComparisonCard(
     isLoading: Boolean,
     onSelect: (RouteOption) -> Unit,
     onClear: () -> Unit,
+    onStart: () -> Unit,
     modifier: Modifier = Modifier,
     offlineNotice: String? = null,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(20.dp),
         tonalElevation = 3.dp,
-        shadowElevation = 6.dp,
+        shadowElevation = 8.dp,
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -73,20 +80,23 @@ fun RouteComparisonCard(
             ) {
                 Text(
                     text = "Choose a route",
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
                 if (isLoading) {
-                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 } else {
-                    TextButton(onClick = onClear) { Text("Clear") }
+                    TextButton(
+                        onClick = onClear,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) { Text("Clear") }
                 }
             }
 
             if (offlineNotice != null) {
                 Text(
                     text = offlineNotice,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -106,11 +116,29 @@ fun RouteComparisonCard(
                     onClick = { onSelect(route) },
                 )
             }
+
+            // Confirm the chosen route and drop into follow-me navigation.
+            if (routes.isNotEmpty()) {
+                Button(
+                    onClick = onStart,
+                    enabled = selectedRouteId != null && !isLoading,
+                    contentPadding = PaddingValues(vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Filled.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Start")
+                }
+            }
         }
     }
 }
 
-/** One tappable route option row. */
+/**
+ * One compact, tappable route option row (two lines): a risk-coloured dot + the route name
+ * (+ Recommended badge) on top, and "ETA · distance · risk label · score" beneath it. A
+ * check mark marks the selected route; colour is always paired with the text risk label.
+ */
 @Composable
 private fun RouteRow(
     route: RouteOption,
@@ -121,7 +149,7 @@ private fun RouteRow(
     val borderColor =
         if (selected) MaterialTheme.colorScheme.primary
         else MaterialTheme.colorScheme.outlineVariant
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .border(
@@ -130,35 +158,39 @@ private fun RouteRow(
                 shape = RoundedCornerShape(12.dp),
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Box(Modifier.size(12.dp).background(riskColor, CircleShape))
+        Spacer(Modifier.width(10.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = route.label ?: "Route",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (route.recommended) {
+                    Spacer(Modifier.width(6.dp))
+                    RecommendedBadge()
+                }
+            }
             Text(
-                text = route.label ?: "Route",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                text = "${formatEta(route.etaMinutes)} · ${formatDistance(route.distanceKm)} · " +
+                    "${riskLevelLabel(route.riskLevel)} risk · ${"%.1f".format(route.riskScore)}/10",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (route.recommended) RecommendedBadge()
         }
-
-        Text(
-            text = "${formatEta(route.etaMinutes)} · ${formatDistance(route.distanceKm)}",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-
-        // Risk: colour dot + text label + numeric score (never colour alone).
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(12.dp).background(riskColor, CircleShape))
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = "${riskLevelLabel(route.riskLevel)} risk · ${"%.1f".format(route.riskScore)}/10",
-                style = MaterialTheme.typography.labelLarge,
-                color = riskColor,
+        if (selected) {
+            Icon(
+                imageVector = Icons.Filled.Check,
+                contentDescription = "Selected",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
             )
         }
     }

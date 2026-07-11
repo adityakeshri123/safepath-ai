@@ -43,7 +43,7 @@ Goal: a real risk score flows from data → model → API → map.
 
 ## Phase 2 — The AI experience (the "wow")
 
-- [ ] **A/App**: integrate **Gemma 3 1B on-device** (feature 4) via MediaPipe LLM Inference.
+- [ ] **A/App**: integrate **Gemma 4 E2B on-device** (feature 4) via MediaPipe LLM Inference.
 - [ ] **A/App**: "⚠ High-risk ahead — Why?" tap → Gemma explains from API factors.
 - [ ] **A/App**: **voice alerts** (feature 5) — TTS reads warnings; STT for "Ask AI".
 - [ ] **A/App**: proximity trigger — warn as the driver *approaches* a high-risk segment.

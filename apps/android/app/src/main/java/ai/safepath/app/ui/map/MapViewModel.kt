@@ -56,6 +56,8 @@ data class MapUiState(
     val driverLocation: LatLng? = null,
     /** The "⚠ Why?" bottom sheet — null when hidden. */
     val explanation: ExplanationUiState? = null,
+    /** Active proximity warning (a risk zone just ahead) — drives the blinking Why? alert. */
+    val activeAlert: ProximityAlert? = null,
     /** True while the mic is actively listening for an "Ask AI" question. */
     val isListening: Boolean = false,
     /** Transient one-line voice/mic status (e.g. errors) shown near the mic button. */
@@ -66,21 +68,19 @@ data class MapUiState(
     val route: RouteUiState = RouteUiState(),
     /** Report-a-hazard state: dialog visibility, in-flight, and a transient result banner. */
     val report: ReportUiState = ReportUiState(),
-    /** DEBUG-only demo drive (Phase 6): where the pick-start/pick-end/replay flow stands. */
-    val demoStage: DemoStage = DemoStage.OFF,
-    /** The path the demo drive replays (drawn as the highlighted road). */
-    val demoPath: List<LatLng> = emptyList(),
-    /** One-line demo instruction/status ("tap the START point…"). */
+    /** DEBUG-only demo (Phase 6): true from entering the simulated-navigation demo until exit. */
+    val demoMode: Boolean = false,
+    /** One-line demo instruction/status ("search a start and destination…"). */
     val demoStatus: String? = null,
-    /** Heading (degrees) of the last demo fix — rotates the arrow marker. */
+    /** Heading (degrees) of the last driver fix — rotates the arrow marker. */
     val driverBearing: Float = 0f,
 ) {
-    /** True while the scripted demo drive feeds positions instead of GPS. */
-    val isDemoMode: Boolean get() = demoStage == DemoStage.RUNNING
-}
+    /** True while the scripted demo simulation is the position source instead of GPS. */
+    val isDemoMode: Boolean get() = demoMode
 
-/** Stages of the DEBUG-only demo drive: pick a start, pick an end, then replay. */
-enum class DemoStage { OFF, PICK_START, PICK_END, RUNNING }
+    /** Directions-planning UI is up: a destination is set, or we're in demo endpoint entry. */
+    val planningUi: Boolean get() = !route.navigating && (route.destination != null || demoMode)
+}
 
 /**
  * Safer-route UI state. Holds the tapped [destination], the backend's candidate [routes]
@@ -90,17 +90,26 @@ enum class DemoStage { OFF, PICK_START, PICK_END, RUNNING }
  */
 data class RouteUiState(
     val destination: LatLng? = null,
+    val destinationLabel: String = "",
+    /** Explicit start point; null means "Your location" (resolved to live GPS at request time). */
+    val origin: LatLng? = null,
+    val originLabel: String = "Your location",
     val routes: List<RouteOption> = emptyList(),
     val selectedRouteId: String? = null,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val fromCache: Boolean = false,
+    /** True once the driver taps "Start" — the UI collapses to the follow-me nav bar. */
+    val navigating: Boolean = false,
 ) {
     /** The currently selected route (defaults to the recommended/first when unset). */
     val selectedRoute: RouteOption?
         get() = routes.firstOrNull { it.id == selectedRouteId }
             ?: routes.firstOrNull { it.recommended }
             ?: routes.firstOrNull()
+
+    /** Directions-planning phase: a destination is set but we haven't started moving yet. */
+    val planning: Boolean get() = destination != null && !navigating
 }
 
 /** One destination match from the geocoder for the search bar's suggestion list. */
@@ -108,6 +117,18 @@ data class SearchSuggestion(
     val title: String,
     val subtitle: String?,
     val latLng: LatLng,
+)
+
+/**
+ * An active proximity warning: a MEDIUM/HIGH risk zone the driver is approaching. Beyond the
+ * spoken warning it drives a visual cue (the blinking Why? pill); tapping that opens the full
+ * reason for [cell] via [MapViewModel.explainActiveAlert].
+ */
+data class ProximityAlert(
+    val center: LatLng,
+    val cell: HeatmapCell,
+    val riskLevel: RiskLevel,
+    val riskScore: Double,
 )
 
 /** State for the "Report a hazard" flow: dialog open, submitting, and a result message. */
@@ -197,8 +218,7 @@ class MapViewModel @JvmOverloads constructor(
     // Cells we've already warned about, so the proximity trigger fires once per zone.
     private val warnedCells = mutableSetOf<String>()
 
-    // Demo drive setup/replay bookkeeping (DEBUG only).
-    private var demoStart: LatLng? = null
+    // Demo simulation bookkeeping (DEBUG only): last fix, for deriving the arrow heading.
     private var lastDemoFix: LatLng? = null
 
     /** Stable per-device UUID for offline-sync dedupe on hazard reports (contract `clientId`). */
@@ -235,7 +255,7 @@ class MapViewModel @JvmOverloads constructor(
         lastBounds = bounds
         // The follow-camera idles once per demo fix; skip most of those reloads.
         val now = android.os.SystemClock.elapsedRealtime()
-        if (_uiState.value.demoStage == DemoStage.RUNNING &&
+        if (_uiState.value.route.navigating &&
             now - lastViewportLoadMs < DEMO_VIEWPORT_THROTTLE_MS
         ) {
             return
@@ -331,11 +351,19 @@ class MapViewModel @JvmOverloads constructor(
      * drive (the two feeds must never run at once).
      */
     fun startLocationUpdates() {
-        if (_uiState.value.demoStage != DemoStage.OFF) return
+        if (_uiState.value.demoMode) return
         if (locationJob?.isActive == true) return
         locationJob = viewModelScope.launch {
             locationProvider.locationUpdates().collect { latLng ->
-                _uiState.update { it.copy(driverLocation = latLng) }
+                // Turn the navigation arrow toward travel: heading from the previous fix,
+                // but only once we've actually moved a few metres (GPS jitter while parked
+                // must not spin the arrow). Otherwise keep the last heading.
+                val prev = _uiState.value.driverLocation
+                val bearing = prev
+                    ?.takeIf { SphericalUtil.computeDistanceBetween(it, latLng) >= MIN_BEARING_MOVE_METERS }
+                    ?.let { SphericalUtil.computeHeading(it, latLng).toFloat() }
+                    ?: _uiState.value.driverBearing
+                _uiState.update { it.copy(driverLocation = latLng, driverBearing = bearing) }
                 checkProximity(latLng)
             }
         }
@@ -349,79 +377,50 @@ class MapViewModel @JvmOverloads constructor(
     // --- Demo mode (Phase 6, DEBUG builds only) --------------------------------
 
     /**
-     * Begin demo setup (DEBUG builds only): real GPS stops and the next two map taps set
-     * the drive's START and END points. The drive then follows the backend's recommended
-     * route between them (see [onMapTap]).
+     * Enter the DEBUG-only demo — a real-world drive simulation. Real GPS stops and the
+     * normal directions UI opens with BOTH endpoints searchable (there's no live location to
+     * start from in a simulation). The driver searches a start + destination, picks the
+     * safest route, then taps Start: [startNavigation] replays that route as scripted GPS
+     * (see [startSimulation]), so the moving arrow, follow-camera and proximity voice-alerts
+     * all behave exactly like a real drive. Exit via the panel's ✕ or the nav bar's End
+     * ([clearRoute]).
      */
-    fun beginDemoSetup() {
+    fun enterDemoMode() {
         if (!BuildConfig.DEBUG) return
-        stopLocationUpdates()
         demoJob?.cancel()
+        stopLocationUpdates()
+        warnedCells.clear()
+        lastDemoFix = null
         _uiState.update {
             it.copy(
-                demoStage = DemoStage.PICK_START,
-                demoPath = emptyList(),
-                demoStatus = "Demo: tap the map to set the START point.",
+                demoMode = true,
+                driverLocation = null,
+                demoStatus = "Demo: search a start and destination, then pick a route.",
+                // Fresh entry with an empty, searchable origin (no GPS start in the demo).
+                route = RouteUiState(originLabel = ""),
             )
         }
     }
 
-    /** Stop/cancel the demo and clear its route. The UI restarts real GPS after this. */
-    fun cancelDemo() {
-        demoJob?.cancel()
-        demoJob = null
-        demoStart = null
-        lastDemoFix = null
-        _uiState.update {
-            it.copy(demoStage = DemoStage.OFF, demoPath = emptyList(), demoStatus = null)
-        }
-    }
-
     /**
-     * Map taps drive the demo setup: the first tap is the START, the second the END —
-     * then the scripted drive replays the route between them through the exact same
-     * marker + [checkProximity] path as real GPS, with the marker's heading exposed so
-     * the UI can draw a moving arrow.
+     * Replay the SELECTED [route]'s polyline as a scripted drive (DEBUG demo). The app
+     * computes no path itself — it drives what the backend returned. Everything downstream
+     * (the rotating arrow, follow-camera, and the ≤350 m proximity voice-alerts) is identical
+     * to real GPS; only the position feed is scripted.
      */
-    fun onMapTap(latLng: LatLng) {
-        when (_uiState.value.demoStage) {
-            DemoStage.PICK_START -> {
-                demoStart = latLng
-                _uiState.update {
-                    it.copy(
-                        demoStage = DemoStage.PICK_END,
-                        driverLocation = latLng,
-                        demoStatus = "Demo: now tap the END point.",
-                    )
-                }
-            }
-            DemoStage.PICK_END -> {
-                val start = demoStart ?: return
-                startDemoRun(start, latLng)
-            }
-            else -> Unit
-        }
-    }
-
-    private fun startDemoRun(start: LatLng, end: LatLng) {
+    private fun startSimulation(route: RouteOption) {
+        val waypoints = route.polyline
+            ?.let { runCatching { PolyUtil.decode(it) }.getOrNull() }
+            ?.takeIf { it.size >= 2 }
+            ?: return
         demoJob?.cancel() // never let two scripted drives overlap
-        _uiState.update {
-            it.copy(demoStage = DemoStage.RUNNING, demoStatus = "Demo: fetching the route…")
-        }
-        warnedCells.clear() // every demo run gets its warnings again
+        warnedCells.clear() // every run re-earns its warnings
         lastDemoFix = null
+        _uiState.update {
+            it.copy(route = it.route.copy(navigating = true), demoStatus = null)
+        }
         demoJob = viewModelScope.launch {
-            // Drive the backend's recommended route between the picked points; fall back
-            // to a straight line if routing is unavailable. The app still computes no
-            // routing itself — it replays what the backend returned.
-            val waypoints = runCatching {
-                val routes = repository.safeRoute(start, end, RoutePreference.BALANCED).routes
-                val chosen = routes.firstOrNull { it.recommended } ?: routes.firstOrNull()
-                chosen?.polyline?.let { PolyUtil.decode(it) }
-            }.getOrNull()?.takeIf { it.size >= 2 } ?: listOf(start, end)
-
             val path = DemoDriveSimulator.densify(waypoints)
-            _uiState.update { it.copy(demoPath = path, demoStatus = null) }
             demoDrive.locationUpdates(path).collect { fix ->
                 val bearing = lastDemoFix
                     ?.let { prev -> SphericalUtil.computeHeading(prev, fix).toFloat() }
@@ -430,15 +429,14 @@ class MapViewModel @JvmOverloads constructor(
                 _uiState.update { it.copy(driverLocation = fix, driverBearing = bearing) }
                 checkProximity(fix)
             }
-            // Route finished — the arrow rests at the END point until the chip is toggled.
-            _uiState.update { it.copy(demoStatus = "Demo finished — tap the Demo chip to exit.") }
+            _uiState.update { it.copy(demoStatus = "Demo arrived at the destination.") }
         }
     }
 
     /**
-     * Proximity trigger: if the driver is within [PROXIMITY_METERS] of a HIGH-risk cell
-     * they haven't been warned about yet, score that cell, speak a warning, and remember
-     * it so we warn once per zone. Only the nearest un-warned high-risk cell fires.
+     * Proximity trigger: if the driver is within [PROXIMITY_METERS] of a MEDIUM- or
+     * HIGH-risk cell they haven't been warned about yet, score that cell, speak a warning,
+     * and remember it so we warn once per zone. Only the nearest un-warned cell fires.
      *
      * A cell with a cached/canned wording ([ExplanationStore]) is spoken instantly with
      * zero generation latency (the on-stage guarantee); only the WORDING is cached — the
@@ -450,7 +448,12 @@ class MapViewModel @JvmOverloads constructor(
     private fun checkProximity(driver: LatLng) {
         val nearest = _uiState.value.heatmapCells
             .asSequence()
-            .filter { it.riskLevel == RiskLevel.HIGH && it.h3 !in warnedCells }
+            .filter {
+                // Warn on MEDIUM and HIGH cells (never LOW/UNKNOWN — that would alert
+                // constantly); still once per cell via `warnedCells`.
+                (it.riskLevel == RiskLevel.HIGH || it.riskLevel == RiskLevel.MEDIUM) &&
+                    it.h3 !in warnedCells
+            }
             .mapNotNull { cell ->
                 val center = H3Decoder.cellCenter(cell.h3) ?: return@mapNotNull null
                 val meters = SphericalUtil.computeDistanceBetween(driver, center)
@@ -462,6 +465,19 @@ class MapViewModel @JvmOverloads constructor(
 
         warnedCells.add(nearest.h3)
         val center = H3Decoder.cellCenter(nearest.h3) ?: return
+        // Visual cue alongside the spoken warning: the Why? pill blinks with this zone's
+        // level. Tapping it opens the exact reason (see [explainActiveAlert]). Uses the
+        // cell's own level/score; the sheet refreshes live numbers when opened.
+        _uiState.update {
+            it.copy(
+                activeAlert = ProximityAlert(
+                    center = center,
+                    cell = nearest,
+                    riskLevel = nearest.riskLevel,
+                    riskScore = nearest.riskScore,
+                ),
+            )
+        }
         // Fetch fresh factors from the backend, then speak Gemma's warning (no UI sheet —
         // the driver shouldn't look at the screen; this is the hands-free "wow").
         viewModelScope.launch {
@@ -504,13 +520,6 @@ class MapViewModel @JvmOverloads constructor(
      * the cached cell's own risk level via on-device Gemma (or its template) instead.
      */
     fun explainPoint(point: LatLng, cellHint: HeatmapCell? = null) {
-        // While the user is picking demo start/end, the corridor's own risk circles
-        // cover most of the map — treat a circle tap as the pick, not as "explain".
-        val stage = _uiState.value.demoStage
-        if (stage == DemoStage.PICK_START || stage == DemoStage.PICK_END) {
-            onMapTap(point)
-            return
-        }
         scoreJob?.cancel()
         // Open the sheet immediately with whatever we already know.
         _uiState.update {
@@ -608,6 +617,21 @@ class MapViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(explanation = null) }
     }
 
+    /** Clear the blinking proximity alert (auto-dismiss, or once its reason is opened). */
+    fun dismissAlert() {
+        _uiState.update { it.copy(activeAlert = null) }
+    }
+
+    /**
+     * Open the full reason for the active proximity alert — the exact score, factors and
+     * on-device explanation for that risk zone (tapping the blinking Why? pill).
+     */
+    fun explainActiveAlert() {
+        val alert = _uiState.value.activeAlert ?: return
+        _uiState.update { it.copy(activeAlert = null) }
+        explainPoint(alert.center, alert.cell)
+    }
+
     // --- "Ask AI": free-form voice question ----------------------------------
 
     /**
@@ -693,14 +717,82 @@ class MapViewModel @JvmOverloads constructor(
      */
     fun requestRoute(
         destination: LatLng,
-        preference: RoutePreference = RoutePreference.BALANCED,
+        label: String = "Dropped pin",
     ) {
-        val origin = _uiState.value.driverLocation ?: lastBounds?.center
+        _uiState.update {
+            it.copy(
+                route = it.route.copy(
+                    destination = destination,
+                    destinationLabel = label,
+                    selectedRouteId = null,
+                    navigating = false,
+                ),
+            )
+        }
+        recomputeRoute()
+    }
+
+    /** Set the trip start explicitly (null ⇒ "Your location" / live GPS) and re-route. */
+    fun setOrigin(origin: LatLng?, label: String) {
+        clearSuggestions()
+        _uiState.update {
+            it.copy(route = it.route.copy(origin = origin, originLabel = label))
+        }
+        recomputeRoute()
+    }
+
+    /** Reset the start back to the live driver location. */
+    fun useCurrentLocationAsOrigin() = setOrigin(null, "Your location")
+
+    /** A picked suggestion becomes the trip start (Google-Maps two-field directions). */
+    fun setOriginFromSuggestion(suggestion: SearchSuggestion) =
+        setOrigin(suggestion.latLng, suggestion.title)
+
+    /** Swap start ⇄ destination (the ⇅ button) and re-route. */
+    fun swapEndpoints() {
+        val r = _uiState.value.route
+        val dest = r.destination ?: return
+        val newDestination = r.origin ?: _uiState.value.driverLocation
+        if (newDestination == null) {
+            _uiState.update {
+                it.copy(
+                    route = it.route.copy(
+                        errorMessage = "Waiting for your location — try again in a moment.",
+                    ),
+                )
+            }
+            return
+        }
+        clearSuggestions()
+        _uiState.update {
+            it.copy(
+                route = it.route.copy(
+                    origin = dest,
+                    originLabel = r.destinationLabel.ifBlank { "Dropped pin" },
+                    destination = newDestination,
+                    destinationLabel = if (r.origin != null) r.originLabel else "Your location",
+                    selectedRouteId = null,
+                ),
+            )
+        }
+        recomputeRoute()
+    }
+
+    /**
+     * Request candidate routes (fastest + safest) for the current origin/destination from the
+     * backend. Origin falls back to the live driver location (then the map centre) when unset.
+     * Offline, the repository replays the last saved trip when the endpoints match it
+     * (within a few hundred metres); otherwise a short offline error is shown.
+     */
+    private fun recomputeRoute() {
+        val destination = _uiState.value.route.destination ?: return
+        val origin = _uiState.value.route.origin
+            ?: _uiState.value.driverLocation
+            ?: lastBounds?.center
         if (origin == null) {
             _uiState.update {
                 it.copy(
                     route = it.route.copy(
-                        destination = destination,
                         errorMessage = "Waiting for your location — try again in a moment.",
                     ),
                 )
@@ -711,12 +803,10 @@ class MapViewModel @JvmOverloads constructor(
         routeJob?.cancel()
         _uiState.update {
             it.copy(
-                route = it.route.copy(
-                    destination = destination,
-                    isLoading = true,
-                    errorMessage = null,
-                    fromCache = false,
-                ),
+                route = it.route.copy(isLoading = true, errorMessage = null, fromCache = false),
+                // Both endpoints are in and routing has begun — drop the demo entry hint so
+                // it doesn't overlap the route sheet.
+                demoStatus = null,
             )
         }
         routeJob = viewModelScope.launch {
@@ -724,7 +814,7 @@ class MapViewModel @JvmOverloads constructor(
                 val result = repository.safeRoute(
                     origin = origin,
                     destination = destination,
-                    preference = preference,
+                    preference = RoutePreference.BALANCED,
                 )
                 val recommended = result.routes.firstOrNull { it.recommended }
                     ?: result.routes.firstOrNull()
@@ -764,13 +854,9 @@ class MapViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Geocode a typed destination (biased to the Bengaluru bounding box) and hand it to
-     * [requestRoute] — the same flow as a long-press. Geocoding is a platform lookup, not
-     * business logic; routing and risk scoring still happen entirely in the backend.
-     */
-    /**
-     * Debounced type-ahead for the search bar: geocode [query] into up to
-     * [MAX_SUGGESTIONS] Bengaluru-area matches shown under the field.
+     * Debounced type-ahead for the search fields: geocode [query] into up to
+     * [MAX_SUGGESTIONS] Bengaluru-area matches shown under the active field. Geocoding is a
+     * platform lookup, not business logic; routing and risk scoring stay in the backend.
      */
     fun onSearchQueryChanged(query: String) {
         suggestJob?.cancel()
@@ -780,32 +866,27 @@ class MapViewModel @JvmOverloads constructor(
         }
         suggestJob = viewModelScope.launch {
             delay(SUGGEST_DEBOUNCE_MS)
-            val matches = withContext(Dispatchers.IO) {
-                runCatching {
-                    @Suppress("DEPRECATION") // sync Geocoder is fine off the main thread
-                    Geocoder(getApplication<Application>()).getFromLocationName(
-                        query, MAX_SUGGESTIONS,
-                        BLR_SOUTH_LAT, BLR_WEST_LNG, BLR_NORTH_LAT, BLR_EAST_LNG,
-                    ).orEmpty()
-                }.getOrDefault(emptyList())
-            }
-            val suggestions = matches.map { addr ->
-                val line = addr.getAddressLine(0)
-                SearchSuggestion(
-                    title = addr.featureName?.takeIf { it.isNotBlank() } ?: line ?: "Unnamed place",
-                    subtitle = line,
-                    latLng = LatLng(addr.latitude, addr.longitude),
-                )
-            }
+            // Ask for extra candidates because we hard-filter to the Bengaluru box below
+            // (the box passed to the Geocoder is only a *bias*, not a guarantee).
+            val suggestions = geocode(query, MAX_SUGGESTIONS * 3)
+                .filter { it.isWithinBengaluru() }
+                .map { it.toSearchSuggestion() }
+                .distinctBy { it.title to it.subtitle }
+                .take(MAX_SUGGESTIONS)
             _uiState.update { it.copy(searchSuggestions = suggestions) }
         }
     }
 
     /** A tapped suggestion becomes the destination — same flow as a long-press. */
-    fun selectSuggestion(suggestion: SearchSuggestion) {
+    fun setDestinationFromSuggestion(suggestion: SearchSuggestion) {
+        clearSuggestions()
+        requestRoute(suggestion.latLng, suggestion.title)
+    }
+
+    /** Cancel any in-flight type-ahead and clear the suggestion dropdown. */
+    private fun clearSuggestions() {
         suggestJob?.cancel()
         _uiState.update { it.copy(searchSuggestions = emptyList()) }
-        requestRoute(suggestion.latLng)
     }
 
     fun searchDestination(query: String) {
@@ -817,15 +898,10 @@ class MapViewModel @JvmOverloads constructor(
             _uiState.update {
                 it.copy(route = it.route.copy(isLoading = true, errorMessage = null))
             }
-            val match = withContext(Dispatchers.IO) {
-                runCatching {
-                    @Suppress("DEPRECATION") // sync Geocoder is fine off the main thread
-                    Geocoder(getApplication<Application>()).getFromLocationName(
-                        query, 1,
-                        BLR_SOUTH_LAT, BLR_WEST_LNG, BLR_NORTH_LAT, BLR_EAST_LNG,
-                    )?.firstOrNull()
-                }.getOrNull()
-            }
+            // Prefer a match inside Bengaluru; fall back to the first result only if the
+            // box turns up nothing (rather than silently routing to a wrong-city namesake).
+            val candidates = geocode(query, MAX_SUGGESTIONS * 3)
+            val match = candidates.firstOrNull { it.isWithinBengaluru() } ?: candidates.firstOrNull()
             if (match == null) {
                 _uiState.update {
                     it.copy(
@@ -836,9 +912,65 @@ class MapViewModel @JvmOverloads constructor(
                     )
                 }
             } else {
-                requestRoute(LatLng(match.latitude, match.longitude))
+                requestRoute(LatLng(match.latitude, match.longitude), match.toSearchSuggestion().title)
             }
         }
+    }
+
+    /**
+     * Geocode [query] biased to Bengaluru. Local area names ("HSR", "Koramangala") are
+     * ambiguous worldwide, so we append the city/state/country unless the query already
+     * names them — this is what stops "HSR" resolving to some far-off namesake. The
+     * lat/lng box is passed too, but Android treats it only as a hint, so callers still
+     * hard-filter with [isWithinBengaluru]. Runs off the main thread.
+     */
+    private suspend fun geocode(query: String, max: Int): List<android.location.Address> {
+        val q = query.trim()
+        if (q.isBlank()) return emptyList()
+        val biased = if (BLR_CITY_TOKENS.any { q.contains(it, ignoreCase = true) }) {
+            q
+        } else {
+            "$q, Bengaluru, Karnataka, India"
+        }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                @Suppress("DEPRECATION") // sync Geocoder is fine off the main thread
+                Geocoder(getApplication<Application>()).getFromLocationName(
+                    biased, max,
+                    BLR_SOUTH_LAT, BLR_WEST_LNG, BLR_NORTH_LAT, BLR_EAST_LNG,
+                ).orEmpty()
+            }.getOrDefault(emptyList())
+        }
+    }
+
+    /** True when this geocoded result falls inside the greater-Bengaluru bounding box. */
+    private fun android.location.Address.isWithinBengaluru(): Boolean =
+        latitude in BLR_SOUTH_LAT..BLR_NORTH_LAT && longitude in BLR_WEST_LNG..BLR_EAST_LNG
+
+    /**
+     * Turn a geocoded [Address] into a Google-Maps-style suggestion: a short primary name
+     * (the locality/road, e.g. "HSR Layout") on top, and the full address as the greyed
+     * subtitle. Falls back gracefully when the platform omits the structured fields.
+     */
+    private fun android.location.Address.toSearchSuggestion(): SearchSuggestion {
+        val fullAddress = getAddressLine(0)
+        val parts = fullAddress?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        val primary = subLocality
+            ?: thoroughfare
+            ?: featureName?.takeIf { name -> name.any(Char::isLetter) } // skip bare house numbers
+            ?: locality
+            ?: parts.firstOrNull()
+            ?: "Unnamed place"
+        // Subtitle = the rest of the address after the primary name (Maps' grey line).
+        val subtitle = parts.filterNot { it.equals(primary, ignoreCase = true) }
+            .joinToString(", ")
+            .ifBlank { fullAddress }
+            ?.takeIf { it != primary }
+        return SearchSuggestion(
+            title = primary,
+            subtitle = subtitle,
+            latLng = LatLng(latitude, longitude),
+        )
     }
 
     /** Select which candidate route is drawn on the map (from the comparison card). */
@@ -846,10 +978,37 @@ class MapViewModel @JvmOverloads constructor(
         _uiState.update { it.copy(route = it.route.copy(selectedRouteId = route.id)) }
     }
 
-    /** Clear the current destination + routes (removes the polylines and the card). */
+    /**
+     * Enter navigation mode: keep the selected route drawn, collapse the planning UI into the
+     * follow-me nav bar, and let the map camera track the live GPS driver marker. The existing
+     * proximity voice-warnings keep firing along the way. No-op without a selected route.
+     */
+    fun startNavigation() {
+        val selected = _uiState.value.route.selectedRoute ?: return
+        clearSuggestions()
+        if (_uiState.value.demoMode) {
+            // Demo: replay the chosen route as a scripted drive instead of following GPS.
+            startSimulation(selected)
+        } else {
+            _uiState.update { it.copy(route = it.route.copy(navigating = true)) }
+        }
+    }
+
+    /** Leave navigation mode and return to the search screen. */
+    fun endNavigation() = clearRoute()
+
+    /**
+     * Clear the current destination + routes (removes the polylines and the card) and exit
+     * demo mode if active. Stops any scripted drive. The UI restarts real GPS after this.
+     */
     fun clearRoute() {
         routeJob?.cancel()
-        _uiState.update { it.copy(route = RouteUiState()) }
+        demoJob?.cancel()
+        demoJob = null
+        lastDemoFix = null
+        _uiState.update {
+            it.copy(route = RouteUiState(), demoMode = false, demoStatus = null, activeAlert = null)
+        }
     }
 
     // --- Report a hazard: dialog → POST /hazards (or offline outbox) ----------
@@ -946,7 +1105,7 @@ class MapViewModel @JvmOverloads constructor(
     private fun nowIso(): String = java.time.OffsetDateTime.now().toString()
 
     companion object {
-        /** Warn when within this many metres of a high-risk cell centre. */
+        /** Warn when within this many metres of a medium/high-risk cell centre. */
         private const val PROXIMITY_METERS = 350.0
 
         /** Geocoder bias box roughly covering greater Bengaluru (search stays local). */
@@ -954,6 +1113,12 @@ class MapViewModel @JvmOverloads constructor(
         private const val BLR_WEST_LNG = 77.40
         private const val BLR_NORTH_LAT = 13.15
         private const val BLR_EAST_LNG = 77.85
+
+        /** If the query already names the city/state we don't re-append the region context. */
+        private val BLR_CITY_TOKENS = listOf("bengaluru", "bangalore", "karnataka")
+
+        /** Ignore GPS jitter below this (metres) when deriving the nav arrow's heading. */
+        private const val MIN_BEARING_MOVE_METERS = 4.0
 
         /** Type-ahead pacing: wait for a typing pause, cap the dropdown size. */
         private const val SUGGEST_DEBOUNCE_MS = 350L

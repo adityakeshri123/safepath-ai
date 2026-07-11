@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * On-device natural-language explainer backed by **Gemma 3 1B** via MediaPipe
+ * On-device natural-language explainer backed by **Gemma 4 E2B** via MediaPipe
  * **LLM Inference** (`com.google.mediapipe:tasks-genai`).
  *
  * ## The one rule: Gemma EXPLAINS, it never predicts.
@@ -61,6 +61,14 @@ class GemmaExplainer(
     @Volatile private var llm: LlmInference? = null
     @Volatile private var loadFailed = false
 
+    /**
+     * The editable co-pilot "system prompt" (`assets/gemma_copilot_rules.md`), loaded once
+     * and prepended to every generation so Gemma has a consistent persona + output contract
+     * (max 3 spoken lines, factor-aware, never reads numbers). Falls back to a built-in copy
+     * if the asset is missing — edit the .md to tune the summaries without recompiling.
+     */
+    private val copilotRules: String by lazy { loadCopilotRules(appContext) }
+
     /** True once a model file has been located AND loaded successfully. */
     val isModelAvailable: Boolean get() = llm != null
 
@@ -79,7 +87,7 @@ class GemmaExplainer(
         riskLevel: RiskLevel,
         factors: List<String>,
     ): Explanation {
-        val prompt = buildExplainPrompt(riskLevel, factors)
+        val prompt = buildExplainPrompt(copilotRules, riskScore, riskLevel, factors)
         val generated = generate(prompt)
         return if (generated != null) {
             Log.i(TAG, "explain() answered by GEMMA")
@@ -97,7 +105,7 @@ class GemmaExplainer(
      * or invent a score. Falls back to a template pointer when the model is unavailable.
      */
     suspend fun ask(question: String, contextSummary: String): Explanation {
-        val prompt = buildAskPrompt(question, contextSummary)
+        val prompt = buildAskPrompt(copilotRules, question, contextSummary)
         val generated = generate(prompt)
         return if (generated != null) {
             Log.i(TAG, "ask() answered by GEMMA")
@@ -176,8 +184,14 @@ class GemmaExplainer(
         /** File name of the pushed model bundle (`adb push gemma.task ...`). */
         const val MODEL_FILE_NAME = "gemma.task"
 
-        /** Total input+output token budget — small: prompts are short, output is one line. */
-        private const val MAX_TOKENS = 512
+        /** Editable co-pilot rules ("system prompt") bundled in the APK assets. */
+        const val RULES_ASSET = "gemma_copilot_rules.md"
+
+        /**
+         * Total input+output token budget. Bumped from 512 to fit the co-pilot rules prompt
+         * (a few hundred tokens) plus the backend context — the reply itself stays ≤3 lines.
+         */
+        private const val MAX_TOKENS = 1024
 
         /** Upper bound on top-k sampling for stable phrasing. */
         private const val MAX_TOP_K = 40
@@ -192,28 +206,56 @@ class GemmaExplainer(
             "/data/local/tmp/$MODEL_FILE_NAME",
         )
 
+        /**
+         * Load the co-pilot rules from `assets/[RULES_ASSET]`; fall back to [DEFAULT_COPILOT_RULES]
+         * if the asset is missing/unreadable so generation always has a persona to follow.
+         */
+        private fun loadCopilotRules(context: Context): String =
+            runCatching {
+                context.assets.open(RULES_ASSET).bufferedReader().use { it.readText() }.trim()
+            }.getOrElse {
+                Log.w(TAG, "Co-pilot rules asset '$RULES_ASSET' unavailable; using built-in copy", it)
+                DEFAULT_COPILOT_RULES
+            }
+
+        /** Compact built-in fallback for the rules asset (keeps the same output contract). */
+        private val DEFAULT_COPILOT_RULES: String = """
+            You are SafePath, a calm in-car road-safety co-pilot speaking to a moving driver.
+            You explain the backend's risk assessment — never invent or change the level, score, or factors.
+            Rules: maximum 3 short spoken lines; never say numbers, scores, or codes; name only the top 1–2 factors;
+            lead with the risk level in plain words, then the main reason, then one concrete action; calm, never alarmist.
+        """.trimIndent()
+
         // --- Prompt builders (stable, fixed shape) ---------------------------
 
         /**
-         * Stable explain prompt. Keeping the shape fixed (and factors from a fixed
-         * vocabulary) means Gemma's phrasing stays consistent run-to-run.
+         * Explain prompt = the editable co-pilot [rules] (persona + output contract) followed
+         * by the backend's assessment fed in as structured context (level + severity + the
+         * factors). The rules cap the reply at 3 spoken lines and forbid reading the number.
          */
-        fun buildExplainPrompt(riskLevel: RiskLevel, factors: List<String>): String {
-            val factorText = factorsText(factors)
-            return "You are a road-safety co-pilot for a driver. " +
-                "Warn the driver in ONE short sentence and give brief advice. " +
-                "Do not mention numbers or scores. " +
-                "Risk level: ${riskLevel.wire()}. " +
-                "Contributing factors: $factorText."
+        fun buildExplainPrompt(
+            rules: String,
+            riskScore: Double,
+            riskLevel: RiskLevel,
+            factors: List<String>,
+        ): String = buildString {
+            append(rules.trim())
+            append("\n\n--- Road ahead — backend assessment (already final; explain it) ---\n")
+            append("Risk level: ${riskLevel.wire()}\n")
+            append("Severity (internal only — never say this number): ${"%.1f".format(riskScore)}/10\n")
+            append("Contributing factors: ${factorsText(factors)}\n")
+            append("\nGive the driver the spoken heads-up now, following the rules (max 3 short lines).")
         }
 
-        /** Free-form Q&A prompt, grounded strictly in the supplied risk context. */
-        fun buildAskPrompt(question: String, contextSummary: String): String =
-            "You are a road-safety co-pilot for a driver. Answer the driver's question " +
-                "in one or two short sentences, using ONLY the risk context provided. " +
-                "Be practical and calm. Do not invent a numeric score.\n" +
-                "Risk context: $contextSummary\n" +
-                "Driver question: ${question.trim()}"
+        /** Free-form Q&A prompt: same [rules], grounded strictly in the supplied risk context. */
+        fun buildAskPrompt(rules: String, question: String, contextSummary: String): String =
+            buildString {
+                append(rules.trim())
+                append("\n\n--- Current risk context ---\n")
+                append(contextSummary)
+                append("\n\nDriver's question: ${question.trim()}\n")
+                append("Answer using ONLY this context, following the rules above (max 3 short lines).")
+            }
 
         // --- Template fallbacks (used when the model is absent) --------------
 

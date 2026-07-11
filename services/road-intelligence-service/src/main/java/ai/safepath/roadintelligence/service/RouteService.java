@@ -19,6 +19,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 /**
@@ -97,23 +98,26 @@ public class RouteService {
             scored.add(scoreCandidate(candidate, context));
         }
 
-        // Pick the fastest (min ETA) and safest (min aggregated risk) candidates. With the
-        // fallback client there are always ≥2 candidates; guard defensively regardless.
+        // Label the two options via INDEPENDENT minimisations so the result is correct by
+        // construction (see 04-api-spec.md §3):
+        //   • Fastest = the shortest-ETA candidate (tie-break: lower risk, then stable order).
+        //   • Safest  = the lowest-RISK candidate  (tie-break: lower ETA,  then stable order).
+        // Because "Safest" is the GLOBAL risk minimum, safest.riskScore() <= fastest.riskScore()
+        // is guaranteed — the recommended route can never be riskier than the Fastest. Likewise
+        // "Fastest" is the global ETA minimum, so safest.etaMinutes() >= fastest.etaMinutes():
+        // when the two are distinct candidates the Safest is strictly lower-risk and takes at
+        // least as long (the "trade a little time for safety" value prop). When a single candidate
+        // wins on both dimensions it is returned as both options rather than fabricating a
+        // higher-risk "Safest". With the fallback client there are always ≥2 candidates;
+        // .orElse guards defensively regardless.
         ScoredRoute fastest = scored.stream()
-                .min((a, b) -> Integer.compare(a.candidate().etaMinutes(), b.candidate().etaMinutes()))
+                .min(Comparator.comparingInt((ScoredRoute r) -> r.candidate().etaMinutes())
+                        .thenComparingDouble(ScoredRoute::riskScore))
                 .orElse(scored.get(0));
         ScoredRoute safest = scored.stream()
-                .min((a, b) -> Double.compare(a.riskScore(), b.riskScore()))
+                .min(Comparator.comparingDouble(ScoredRoute::riskScore)
+                        .thenComparingInt(r -> r.candidate().etaMinutes()))
                 .orElse(scored.get(0));
-
-        // If the same candidate is both fastest and safest, still surface two distinct options by
-        // using the next-best-by-risk (if any) as the "Safest" alternative.
-        if (safest == fastest && scored.size() > 1) {
-            safest = scored.stream()
-                    .filter(r -> r != fastest)
-                    .min((a, b) -> Double.compare(a.riskScore(), b.riskScore()))
-                    .orElse(safest);
-        }
 
         String preference = normalizePreference(request.preference());
         boolean recommendSafest = recommendSafest(preference, fastest, safest);

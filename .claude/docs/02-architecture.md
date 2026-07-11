@@ -6,7 +6,7 @@
         ┌──────────────────────────────┐        ┌──────────────────────────────┐
         │   ANDROID DRIVER APP (Kotlin) │        │   REACT DASHBOARD (police/gov)│
         │   Maps SDK · risk overlay     │        │   heatmap · analytics ·       │
-        │   Gemma 3 1B (on-device)      │        │   hazard triage               │
+        │   Gemma 4 E2B (on-device)     │        │   hazard triage               │
         │   voice (TTS/STT) · Room cache│        │                               │
         └───────────────┬───────────────┘        └───────────────┬───────────────┘
                         │  HTTPS  /api/v1/...                     │  /api/v1/...
@@ -48,7 +48,7 @@
 | Brain | Component | Input | Output |
 |-------|-----------|-------|--------|
 | **Predictive** | XGBoost, served by the Python **ai-service** | structured features (accidents, road type, time, weather…) | risk score 0–10 + top SHAP factors |
-| **Language** | Gemma 3 1B (on-device, Android) | risk score + factors (from API) | natural-language warning / answer to "why?" |
+| **Language** | Gemma 4 E2B (on-device, Android) | risk score + factors (from API) | natural-language warning / answer to "why?" |
 
 The AI service returns **structured factors**, not prose. Gemma runs *on the phone* so
 explanations and the "Ask AI" feature work offline and privately, and it directly
@@ -95,7 +95,7 @@ Apps  ──►  Spring Boot (backend logic)  ──►  Python ai-service (all 
 | Layer | Choice | Notes |
 |-------|--------|-------|
 | Driver app | Kotlin, Jetpack Compose, MVVM | Google Maps SDK for Android |
-| On-device AI | Gemma 3 1B via MediaPipe LLM Inference (or llama.cpp) | quantized, offline |
+| On-device AI | Gemma 4 E2B via MediaPipe LLM Inference / LiteRT-LM | quantized, offline |
 | Voice | Android `TextToSpeech` + `SpeechRecognizer` | hands-free |
 | Local storage | Room (SQLite) | offline risk tiles + routes |
 | Backend | Spring Boot, Java 21, Maven | REST `/api/v1`; no ML deps |

@@ -39,7 +39,7 @@ Google Maps optimizes for *fast*. Nobody optimizes for *safe*.
 | 1 | **Google Maps integration** | Native Android app embeds Maps SDK; map is the main screen |
 | 2 | **Risk heatmap overlay** | Colored risk (🟢🟡🔴) drawn over roads on the map |
 | 3 | **Backend risk-scoring API** | `road-intelligence-service` serves risk scores + factors |
-| 4 | **Gemma on-device explanations** | Gemma 3 (1B) runs locally, turns score+factors into text |
+| 4 | **Gemma on-device explanations** | Gemma 4 (E2B) runs locally, turns score+factors into text |
 | 5 | **Voice alerts** | Text-to-speech reads warnings hands-free while driving |
 | 6 | **Offline fallback** | Cached risk tiles + last routes work with no network |
 | 7 | **Community hazard reporting** | Drivers submit + see live hazards; feeds back into risk |

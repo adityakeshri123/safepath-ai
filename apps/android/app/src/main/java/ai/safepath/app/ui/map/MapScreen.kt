@@ -18,11 +18,18 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,15 +40,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,6 +55,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -59,8 +66,11 @@ import androidx.compose.material.icons.filled.DirectionsCar
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MyLocation
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.ReportProblem
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.runtime.Composable
@@ -74,10 +84,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -218,9 +233,10 @@ fun MapScreen(
         }
     }
 
-    // Demo drive: keep the camera on the scripted driver so the whole run is visible.
-    LaunchedEffect(uiState.isDemoMode, uiState.driverLocation) {
-        if (uiState.isDemoMode) {
+    // Navigation ("Start") — real GPS or the demo simulation: keep the camera on the moving
+    // driver so the route unspools ahead of them. Both feed the same marker + proximity path.
+    LaunchedEffect(uiState.route.navigating, uiState.driverLocation) {
+        if (uiState.route.navigating) {
             uiState.driverLocation?.let { loc ->
                 cameraPositionState.animate(
                     CameraUpdateFactory.newLatLngZoom(loc, DEMO_FOLLOW_ZOOM),
@@ -230,7 +246,7 @@ fun MapScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         GoogleMap(
             modifier = Modifier.fillMaxSize(),
             cameraPositionState = cameraPositionState,
@@ -253,8 +269,6 @@ fun MapScreen(
             },
             // Long-press anywhere to set a destination → request safer routes.
             onMapLongClick = { latLng -> viewModel.requestRoute(latLng) },
-            // Plain taps pick the demo drive's start/end while demo setup is active.
-            onMapClick = { latLng -> viewModel.onMapTap(latLng) },
             // First load: the camera never "moves" on a fresh launch, so fetch the
             // viewport's risk data as soon as the map is actually laid out.
             onMapLoaded = {
@@ -262,15 +276,6 @@ fun MapScreen(
                     ?.let(viewModel::loadViewport)
             },
         ) {
-            // The demo drive's road (backend route between the picked start/end),
-            // highlighted so the audience can see the corridor being travelled.
-            if (uiState.demoPath.size >= 2) {
-                Polyline(
-                    points = uiState.demoPath,
-                    color = Color(0xFF1A73E8), // Google-blue "current drive" line
-                    width = RouteRendering.ROUTE_WIDTH,
-                )
-            }
             // Risk heatmap: one translucent circle per H3 cell. Tapping a HIGH-risk cell
             // triggers the score → Gemma explanation flow.
             uiState.heatmapCells.forEach { cell ->
@@ -279,8 +284,16 @@ fun MapScreen(
 
             uiState.hazards.forEach { hazard -> HazardMarker(hazard) }
 
-            // Selected safer route: base line + red high-risk sub-segments on top.
-            uiState.route.selectedRoute?.let { route -> RouteOverlay(route) }
+            // Candidate routes. While planning, draw every option — the selected one bold and
+            // risk-coloured, the others faded grey underneath — so it's obvious which path is
+            // picked. While navigating, only the chosen route is drawn.
+            if (uiState.route.navigating) {
+                uiState.route.selectedRoute?.let { RouteOverlay(it, selected = true) }
+            } else {
+                uiState.route.routes.forEach { route ->
+                    RouteOverlay(route, selected = route.id == uiState.route.selectedRoute?.id)
+                }
+            }
 
             // Destination marker for the requested route.
             uiState.route.destination?.let { dest ->
@@ -298,7 +311,9 @@ fun MapScreen(
             uiState.driverLocation?.let { loc ->
                 val driverMarkerState = remember { MarkerState(loc) }
                 driverMarkerState.position = loc
-                if (uiState.isDemoMode) {
+                // Show the rotating navigation arrow while navigating (real GPS or the demo
+                // simulation); the plain "You" pin is only for the idle/planning map.
+                if (uiState.route.navigating) {
                     val arrowIcon = remember { demoArrowIcon() }
                     Marker(
                         state = driverMarkerState,
@@ -306,7 +321,7 @@ fun MapScreen(
                         rotation = uiState.driverBearing,
                         flat = true, // rotate with the map, like a navigation arrow
                         anchor = Offset(0.5f, 0.5f),
-                        title = "Demo drive",
+                        title = if (uiState.isDemoMode) "Demo drive" else "You",
                     )
                 } else {
                     Marker(
@@ -318,35 +333,91 @@ fun MapScreen(
             }
         }
 
-        // "Where to?" — type a destination instead of long-pressing the map.
-        DestinationSearchBar(
-            suggestions = uiState.searchSuggestions,
-            onQueryChange = { viewModel.onSearchQueryChanged(it) },
-            onSearch = { viewModel.searchDestination(it) },
-            onPick = { viewModel.selectSuggestion(it) },
+        // Top slot: single "Where to?" bar (idle) → two-field directions panel once a
+        // destination is chosen → the compact nav bar while navigating. Wrapped in a
+        // measured Box so the risk legend below can auto-park under whatever height it
+        // takes (short search bar vs. tall directions panel + route card vs. nav bar).
+        var topSlotBottomPx by remember { mutableStateOf(0) }
+        Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-        )
+                .onGloballyPositioned { topSlotBottomPx = it.size.height },
+        ) {
+        val topSlotModifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+        when {
+            // Navigating: compact follow-me bar (route summary + End); camera tracks GPS.
+            uiState.route.navigating -> NavBar(
+                route = uiState.route.selectedRoute,
+                fromCache = uiState.route.fromCache,
+                onEnd = {
+                    viewModel.endNavigation()
+                    // Exiting a demo stopped GPS; resume it (no-op during real navigation).
+                    if (hasLocationPermission) viewModel.startLocationUpdates()
+                },
+                modifier = topSlotModifier,
+            )
+            // Planning: two-field directions panel up top; the route choices live in a
+            // compact bottom sheet (below) so the map + route lines stay visible.
+            uiState.planningUi -> DirectionsPanel(
+                originLabel = uiState.route.originLabel,
+                destinationLabel = uiState.route.destinationLabel,
+                suggestions = uiState.searchSuggestions,
+                onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                onPickOrigin = { viewModel.setOriginFromSuggestion(it) },
+                onPickDestination = { viewModel.setDestinationFromSuggestion(it) },
+                onUseCurrentLocation = { viewModel.useCurrentLocationAsOrigin() },
+                onSwap = { viewModel.swapEndpoints() },
+                onClose = {
+                    viewModel.clearRoute()
+                    if (hasLocationPermission) viewModel.startLocationUpdates()
+                },
+                modifier = topSlotModifier,
+            )
+            // Idle: single "Where to?" search bar.
+            else -> DestinationSearchBar(
+                suggestions = uiState.searchSuggestions,
+                onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                onSearch = { viewModel.searchDestination(it) },
+                onPick = { viewModel.setDestinationFromSuggestion(it) },
+                modifier = topSlotModifier,
+            )
+        }
+        }
 
-        // Movable + collapsible legend: drag it anywhere, tap the header to fold it away.
+        // Movable + collapsible risk legend. It auto-parks just below whatever occupies the
+        // top slot (search bar / directions panel + route card / nav bar / suggestion list),
+        // so it slides DOWN as that grows and back UP as it shrinks — never overlapping it.
+        // If the top slot grows so tall the legend would land in the lower half of the
+        // screen (near the action buttons), it HIDES instead. Drag still nudges it manually.
         var legendOffset by remember { mutableStateOf(Offset.Zero) }
         var legendExpanded by rememberSaveable { mutableStateOf(true) }
-        RiskLegendOverlay(
-            expanded = legendExpanded,
-            onToggle = { legendExpanded = !legendExpanded },
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .offset { IntOffset(legendOffset.x.roundToInt(), legendOffset.y.roundToInt()) }
-                .padding(top = 80.dp, start = 12.dp)
-                .pointerInput(Unit) {
-                    detectDragGestures { change, dragAmount ->
-                        change.consume()
-                        legendOffset += dragAmount
+        val legendStartPx = with(LocalDensity.current) { 12.dp.roundToPx() }
+        val legendMarginPx = with(LocalDensity.current) { 8.dp.toPx() }
+        val legendTopPx = topSlotBottomPx + legendMarginPx
+        val legendFits = topSlotBottomPx > 0 && legendTopPx < constraints.maxHeight * 0.5f
+        if (legendFits) {
+            RiskLegendOverlay(
+                expanded = legendExpanded,
+                onToggle = { legendExpanded = !legendExpanded },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            legendStartPx + legendOffset.x.roundToInt(),
+                            (legendTopPx + legendOffset.y).roundToInt(),
+                        )
                     }
-                },
-        )
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            legendOffset += dragAmount
+                        }
+                    },
+            )
+        }
 
         if (uiState.isLoading) {
             CircularProgressIndicator(
@@ -355,22 +426,13 @@ fun MapScreen(
             )
         }
 
-        // DEBUG-only demo drive (Phase 6): tap once, then tap the map twice (start + end)
-        // to replay the backend's route between the points as scripted GPS, with a moving
-        // arrow. Tap the chip again to stop. Draggable; never built into the release UI.
-        if (BuildConfig.DEBUG) {
+        // DEBUG-only demo (Phase 6): tap to open the directions search, enter a start + end,
+        // pick the safest route, then Start replays it as a real-world drive simulation with
+        // live proximity alerts. Only shown on the idle map; draggable; never in release.
+        if (BuildConfig.DEBUG && !uiState.planningUi && !uiState.route.navigating) {
             var demoChipOffset by remember { mutableStateOf(Offset.Zero) }
             DemoModeChip(
-                stage = uiState.demoStage,
-                onToggle = {
-                    if (uiState.demoStage == DemoStage.OFF) {
-                        viewModel.beginDemoSetup()
-                    } else {
-                        viewModel.cancelDemo()
-                        // Back to real GPS — the UI owns the permission check.
-                        if (hasLocationPermission) viewModel.startLocationUpdates()
-                    }
-                },
+                onClick = { viewModel.enterDemoMode() },
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset { IntOffset(demoChipOffset.x.roundToInt(), demoChipOffset.y.roundToInt()) }
@@ -409,61 +471,116 @@ fun MapScreen(
             }
         }
 
-        // --- Action buttons: report hazard + "⚠ Why?" (score position) + mic ("Ask AI") ---
-        // Bottom-START so they never cover Google's built-in zoom controls (bottom-end);
-        // extra bottom padding keeps the required Google logo visible beneath them.
-        Column(
-            modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 44.dp),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            FloatingActionButton(onClick = { onMicTap() }) {
-                Icon(
-                    imageVector = Icons.Filled.Mic,
-                    contentDescription = "Ask AI — voice question (needs mic permission)",
-                )
-            }
-            // Report a community hazard at the current location.
-            FloatingActionButton(onClick = { viewModel.showReportDialog() }) {
-                Icon(
-                    imageVector = Icons.Filled.ReportProblem,
-                    contentDescription = "Report a hazard at your current location",
-                )
-            }
-            ExtendedFloatingActionButton(
-                onClick = {
-                    // Explain the driver's current position; fall back to the map centre.
-                    val point = uiState.driverLocation ?: SILK_BOARD
-                    val hint = nearestCell(uiState.heatmapCells, point)
-                    viewModel.explainPoint(point, hint)
-                },
-                icon = { Icon(Icons.Filled.Warning, contentDescription = null) },
-                text = { Text("Why?") },
-            )
-        }
-
-        // --- Safer-route comparison card ("Fastest vs Safest") -------------------
-        // Anchored top-end just below the search bar, width-capped so it stays clear of
-        // the legend on the top-start.
-        if (uiState.route.destination != null) {
+        // --- Planning: compact route options as a bottom sheet -------------------
+        // Anchored to the bottom so the map + route lines above it stay visible (you can see
+        // which path is selected). The bottom-left action buttons hide while it's up so
+        // nothing overlaps; bottom padding keeps the required Google logo visible beneath it.
+        if (uiState.planningUi && (uiState.route.routes.isNotEmpty() || uiState.route.isLoading)) {
             RouteComparisonCard(
                 routes = uiState.route.routes,
                 selectedRouteId = uiState.route.selectedRoute?.id,
                 isLoading = uiState.route.isLoading,
                 onSelect = { viewModel.selectRoute(it) },
                 onClear = { viewModel.clearRoute() },
+                onStart = { viewModel.startNavigation() },
                 offlineNotice = if (uiState.route.fromCache) {
                     "Offline — saved route from your last search"
                 } else {
                     null
                 },
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 80.dp, end = 12.dp)
-                    // Narrow enough to leave a gap next to the expanded risk legend.
-                    .widthIn(max = 248.dp),
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 24.dp),
             )
         }
+
+        // --- Action buttons: mic ("Ask AI") + report hazard + "⚠ Why?" (score position) ---
+        // Small so they stay out of the map's way; hidden while the route sheet owns the
+        // bottom (planning), shown otherwise — including start/navigation mode. Bottom-START
+        // so they never cover Google's zoom controls; bottom padding keeps the logo visible.
+        if (!uiState.planningUi) {
+            Column(
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 44.dp),
+                horizontalAlignment = Alignment.Start,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                SmallFloatingActionButton(onClick = { onMicTap() }) {
+                    Icon(
+                        imageVector = Icons.Filled.Mic,
+                        contentDescription = "Ask AI — voice question (needs mic permission)",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                // Report a community hazard at the current location.
+                SmallFloatingActionButton(onClick = { viewModel.showReportDialog() }) {
+                    Icon(
+                        imageVector = Icons.Filled.ReportProblem,
+                        contentDescription = "Report a hazard at your current location",
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                // Compact "Why?" pill — explains the driver's position via Gemma. When a risk
+                // zone is near it BLINKS red and shows the level; tapping it then opens that
+                // zone's exact reason (score + factors) instead of the current position.
+                val alert = uiState.activeAlert
+                val pulse by rememberInfiniteTransition(label = "why-alert").animateFloat(
+                    initialValue = 0f,
+                    targetValue = 1f,
+                    animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+                    label = "why-pulse",
+                )
+                val container = if (alert != null) {
+                    lerp(
+                        MaterialTheme.colorScheme.errorContainer,
+                        MaterialTheme.colorScheme.error,
+                        pulse,
+                    )
+                } else {
+                    MaterialTheme.colorScheme.primaryContainer
+                }
+                val onContainer = if (alert != null) {
+                    MaterialTheme.colorScheme.onError
+                } else {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                }
+                Surface(
+                    onClick = {
+                        if (alert != null) {
+                            viewModel.explainActiveAlert()
+                        } else {
+                            val point = uiState.driverLocation ?: SILK_BOARD
+                            val hint = nearestCell(uiState.heatmapCells, point)
+                            viewModel.explainPoint(point, hint)
+                        }
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    color = container,
+                    contentColor = onContainer,
+                    shadowElevation = if (alert != null) 8.dp else 4.dp,
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = if (alert != null) "${riskLevelLabel(alert.riskLevel)} risk" else "Why?",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+
+        // (The "Fastest vs Safest" comparison card now lives inline under the directions
+        //  panel in the top slot's `planning` branch above — no separate anchored card.)
 
         // Transient demo instructions + voice/mic status (listening / errors) + report result.
         val transientStatus =
@@ -475,23 +592,29 @@ fun MapScreen(
             )
         }
 
-        // Empty state: the load finished fine but this viewport has no risk data at all.
-        if (uiState.hasLoadedViewport && !uiState.isLoading &&
-            uiState.heatmapCells.isEmpty() && uiState.errorMessage == null &&
-            transientStatus == null
-        ) {
-            StatusBanner(
-                message = "No risk data for this area yet.",
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp),
-            )
-        }
-
         // Errors: viewport load, then route errors (whichever is present).
         (uiState.errorMessage ?: uiState.route.errorMessage)?.let { message ->
             ErrorBanner(
                 message = message,
                 modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp),
             )
+        }
+    }
+
+    // Auto-dismiss the transient voice status (e.g. "I didn't catch that. Please try again.")
+    // after 5s. Skips the live "Listening…" indicator, which clears itself when recognition ends.
+    LaunchedEffect(uiState.voiceStatus, uiState.isListening) {
+        if (uiState.voiceStatus != null && !uiState.isListening) {
+            kotlinx.coroutines.delay(5000)
+            viewModel.clearVoiceStatus()
+        }
+    }
+
+    // A proximity alert blinks the Why? pill; auto-dismiss it after a while if not tapped.
+    LaunchedEffect(uiState.activeAlert) {
+        if (uiState.activeAlert != null) {
+            kotlinx.coroutines.delay(12000)
+            viewModel.dismissAlert()
         }
     }
 
@@ -522,33 +645,45 @@ fun MapScreen(
 }
 
 /**
- * Draws the selected route as a base [Polyline] coloured by its overall risk level, then
- * overlays each high-risk sub-segment in red on top (wider) so danger stands out. The app
- * only decodes the backend's encoded polylines — it computes no geometry or risk itself.
+ * Draws the selected route as a base [Polyline] in navigation blue, then overlays each
+ * high-risk sub-segment in red on top (wider) so danger stands out. The app only decodes
+ * the backend's encoded polylines — it computes no geometry or risk itself.
  */
 @Composable
-private fun RouteOverlay(route: RouteOption) {
+private fun RouteOverlay(route: RouteOption, selected: Boolean) {
     val points = RouteRendering.routePoints(route)
     if (points.size >= 2) {
         Polyline(
             points = points,
-            color = RouteRendering.riskColor(route.riskLevel),
-            width = RouteRendering.ROUTE_WIDTH,
+            // Selected: Google-Maps navigation blue + full width, drawn on top (the red
+            // high-risk sub-segments below still overlay it). Unselected: quiet grey,
+            // thinner, underneath — a visible alternative the driver can tap to pick.
+            color = if (selected) SelectedRouteBlue else UnselectedRouteGrey,
+            width = if (selected) RouteRendering.ROUTE_WIDTH else RouteRendering.ROUTE_WIDTH * 0.6f,
+            zIndex = if (selected) 2f else 0f,
         )
     }
-    // High-risk sub-segments in red, drawn over the base line.
-    route.riskSegments.forEach { segment ->
-        val segPoints = RouteRendering.segmentPoints(segment)
-        if (segPoints.size >= 2) {
-            Polyline(
-                points = segPoints,
-                color = RiskRed,
-                width = RouteRendering.RISK_SEGMENT_WIDTH,
-                zIndex = 1f,
-            )
+    // High-risk sub-segments in red, only on the selected route (keeps alternatives quiet).
+    if (selected) {
+        route.riskSegments.forEach { segment ->
+            val segPoints = RouteRendering.segmentPoints(segment)
+            if (segPoints.size >= 2) {
+                Polyline(
+                    points = segPoints,
+                    color = RiskRed,
+                    width = RouteRendering.RISK_SEGMENT_WIDTH,
+                    zIndex = 3f,
+                )
+            }
         }
     }
 }
+
+/** Muted grey for unselected candidate routes (Google-Maps "alternative" line colour). */
+private val UnselectedRouteGrey = Color(0xFF9AA0A6)
+
+/** Google-Maps navigation blue for the selected route's base line (hazards still overlay red). */
+private val SelectedRouteBlue = Color(0xFF1A73E8)
 
 /**
  * Translucent circle for one heatmap cell, positioned at its decoded H3 centre. Tapping a
@@ -678,29 +813,19 @@ private fun nearestCell(cells: List<HeatmapCell>, point: LatLng): HeatmapCell? =
     }
 
 /**
- * DEBUG-only "Demo" chip (Phase 6). The label walks through the setup stages (tap start →
- * tap end → running); state is conveyed by the label + selected shape, never colour alone.
- * Amber/orange so it stands out from the app's blue controls. Draggable by the caller.
+ * DEBUG-only "Demo" chip (Phase 6). Tapping it opens the directions search to set up a
+ * simulated drive (search start + end → pick a route → Start). Only shown on the idle map,
+ * so it's always in its off state. Amber so it stands out from the app's blue controls.
  */
 @Composable
 private fun DemoModeChip(
-    stage: DemoStage,
-    onToggle: () -> Unit,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     FilterChip(
-        selected = stage != DemoStage.OFF,
-        onClick = onToggle,
-        label = {
-            Text(
-                when (stage) {
-                    DemoStage.OFF -> "Demo"
-                    DemoStage.PICK_START -> "Tap start…"
-                    DemoStage.PICK_END -> "Tap end…"
-                    DemoStage.RUNNING -> "Demo on"
-                },
-            )
-        },
+        selected = false,
+        onClick = onClick,
+        label = { Text("Demo") },
         leadingIcon = {
             Icon(
                 imageVector = Icons.Filled.DirectionsCar,
@@ -712,17 +837,13 @@ private fun DemoModeChip(
             containerColor = DemoChipAmber,
             labelColor = Color.Black,
             iconColor = Color.Black,
-            selectedContainerColor = DemoChipOrange,
-            selectedLabelColor = Color.White,
-            selectedLeadingIconColor = Color.White,
         ),
         modifier = modifier,
     )
 }
 
-/** Demo-chip highlight colours — deliberately loud so the control is easy to spot. */
+/** Demo-chip highlight colour — deliberately loud so the control is easy to spot. */
 private val DemoChipAmber = Color(0xFFFFC107)
-private val DemoChipOrange = Color(0xFFE65100)
 
 /**
  * Navigation-style arrow for the demo drive, drawn in code (no asset): a Google-blue
@@ -842,6 +963,262 @@ private fun DestinationSearchBar(
                     }
                 }
             }
+        }
+    }
+}
+
+/** Which of the two directions fields the shared suggestion list currently belongs to. */
+private enum class DirectionsField { ORIGIN, DESTINATION }
+
+/**
+ * Google-Maps-style two-field directions panel shown once a destination is set: a start
+ * ("From") field over an end ("To") field, a swap (⇅) button, and a close (✕). Typing in
+ * either field drives the shared type-ahead ([onQueryChange]); the suggestion list is
+ * routed to the focused field so a pick updates the right endpoint. A "use my location"
+ * button resets the start to live GPS. All routing/scoring stays in the backend — this only
+ * collects the two endpoints.
+ */
+@Composable
+private fun DirectionsPanel(
+    originLabel: String,
+    destinationLabel: String,
+    suggestions: List<SearchSuggestion>,
+    onQueryChange: (String) -> Unit,
+    onPickOrigin: (SearchSuggestion) -> Unit,
+    onPickDestination: (SearchSuggestion) -> Unit,
+    onUseCurrentLocation: () -> Unit,
+    onSwap: () -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Start focused on the destination (the field the user just came from the search bar for).
+    var activeField by remember { mutableStateOf(DirectionsField.DESTINATION) }
+    // Editable text per field, re-seeded from the VM labels whenever they change (after a
+    // pick, a swap, or "use my location"); local typing persists until the label updates.
+    var originQuery by remember(originLabel) { mutableStateOf(originLabel) }
+    var destinationQuery by remember(destinationLabel) { mutableStateOf(destinationLabel) }
+    val keyboard = LocalSoftwareKeyboardController.current
+
+    Column(modifier = modifier) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            tonalElevation = 3.dp,
+            shadowElevation = 4.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    CompactDirectionsField(
+                        value = originQuery,
+                        onValueChange = {
+                            originQuery = it
+                            activeField = DirectionsField.ORIGIN
+                            onQueryChange(it)
+                        },
+                        onFocused = { activeField = DirectionsField.ORIGIN },
+                        placeholder = "Starting point",
+                        leadingIcon = {
+                            // Tap the location dot to reset the start to live GPS.
+                            Icon(
+                                Icons.Filled.MyLocation,
+                                contentDescription = "Use my current location as the start",
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable(onClick = onUseCurrentLocation),
+                            )
+                        },
+                    )
+                    CompactDirectionsField(
+                        value = destinationQuery,
+                        onValueChange = {
+                            destinationQuery = it
+                            activeField = DirectionsField.DESTINATION
+                            onQueryChange(it)
+                        },
+                        onFocused = { activeField = DirectionsField.DESTINATION },
+                        placeholder = "Destination",
+                        leadingIcon = {
+                            Icon(
+                                Icons.Filled.Search,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    IconButton(onClick = onSwap) {
+                        Icon(
+                            Icons.Filled.SwapVert,
+                            contentDescription = "Swap start and destination",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(onClick = onClose) {
+                        Icon(
+                            Icons.Filled.Close,
+                            contentDescription = "Cancel directions",
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (suggestions.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                tonalElevation = 3.dp,
+                shadowElevation = 4.dp,
+                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+            ) {
+                Column {
+                    suggestions.forEachIndexed { index, suggestion ->
+                        if (index > 0) HorizontalDivider()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    keyboard?.hide()
+                                    if (activeField == DirectionsField.ORIGIN) {
+                                        originQuery = suggestion.title
+                                        onPickOrigin(suggestion)
+                                    } else {
+                                        destinationQuery = suggestion.title
+                                        onPickDestination(suggestion)
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = suggestion.title,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            suggestion.subtitle?.takeIf { it != suggestion.title }?.let {
+                                Text(
+                                    text = it,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A compact, single-line directions field: a bordered [Row] (matching the route card's
+ * [RoundedCornerShape] 12.dp + `outlineVariant` border) with a leading icon and a
+ * [BasicTextField]. Deliberately shorter/lighter than a Material [OutlinedTextField] so the
+ * two-field panel stays glanceable. Focusing it (not just typing) reports via [onFocused] so
+ * the shared suggestion list knows which endpoint a pick belongs to.
+ */
+@Composable
+private fun CompactDirectionsField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onFocused: () -> Unit,
+    placeholder: String,
+    leadingIcon: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        leadingIcon()
+        Spacer(Modifier.width(8.dp))
+        Box(modifier = Modifier.weight(1f)) {
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = MaterialTheme.colorScheme.onSurface,
+                ),
+                cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onFocusChanged { if (it.isFocused) onFocused() },
+            )
+            // Placeholder shows only while empty (BasicTextField has none of its own).
+            if (value.isEmpty()) {
+                Text(
+                    text = placeholder,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Compact follow-me navigation bar shown once the driver taps "Start". Summarises the
+ * chosen route (name · ETA · distance · risk) and offers an "End" button; the map camera
+ * tracks the live GPS arrow underneath while the proximity voice-warnings keep firing.
+ */
+@Composable
+private fun NavBar(
+    route: RouteOption?,
+    fromCache: Boolean,
+    onEnd: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        tonalElevation = 3.dp,
+        shadowElevation = 6.dp,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.Navigation,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = route?.label ?: "On your way",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                route?.let {
+                    val eta = it.etaMinutes.toInt().coerceAtLeast(0)
+                    Text(
+                        text = "$eta min · ${"%.1f".format(it.distanceKm)} km · " +
+                            "${riskLevelLabel(it.riskLevel)} risk",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = riskColor(it.riskLevel),
+                    )
+                }
+                if (fromCache) {
+                    Text(
+                        text = "Offline — saved route",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Spacer(Modifier.width(12.dp))
+            Button(onClick = onEnd) { Text("End") }
         }
     }
 }

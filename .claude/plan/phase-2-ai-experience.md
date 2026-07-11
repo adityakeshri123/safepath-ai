@@ -5,7 +5,7 @@ This is the hero moment for the demo.
 
 ## Ordered tasks `[android-engineer + ui-ux-designer]`
 
-1. [ ] **Gemma spike first (de-risk early).** Get Gemma 3 1B running on a **real device**
+1. [ ] **Gemma spike first (de-risk early).** Get Gemma 4 (E2B) running on a **real device**
        via **MediaPipe LLM Inference** (Kotlin). Confirm latency is acceptable before
        building UI on top. If on-device is flaky, fall back to the Gemini API for the
        explanation (still Google) but keep pushing on-device — it's the differentiator.

@@ -11,7 +11,7 @@ Built for the **Google DeepMind Bangalore Hackathon**.
 > **XGBoost predicts the risk. Gemma explains it. Google Maps shows it.**
 
 A classical gradient-boosted model does the numeric risk prediction from structured data
-(it's best at tabular problems). On-device **Gemma 3** turns the score + top factors into
+(it's best at tabular problems). On-device **Gemma 4** turns the score + top factors into
 natural-language voice guidance. Never use an LLM as the predictor.
 
 ## Firm rules (do not violate)
@@ -60,6 +60,8 @@ Python + React). Each sub-project has its own build system and talks over HTTP.
 | [`.claude/docs/06-demo-and-pitch.md`](.claude/docs/06-demo-and-pitch.md) | Demo script + judging alignment |
 | [`.claude/docs/07-risk-engine.md`](.claude/docs/07-risk-engine.md) | **The risk core engine: data collection, training, AI-service API** |
 | [`.claude/docs/08-detailed-design.md`](.claude/docs/08-detailed-design.md) | **Living detailed design: model lifecycle, data storage, DB diagram (update each phase)** |
+| [`.claude/docs/09-hackathon-alignment.md`](.claude/docs/09-hackathon-alignment.md) | **Alignment vs the DeepMind Bangalore hackathon (official rules): 4 problem statements, real rubric, the New-Work-Only DQ risk** |
+| [`.claude/docs/10-gemini-maximization.md`](.claude/docs/10-gemini-maximization.md) | **The build plan: net-new PS1 (Live API) + Gemma 4 agent using SafePath as a tool; 6.5-hr schedule, demo scripts** |
 | [`.claude/docs/engineering-principles.md`](.claude/docs/engineering-principles.md) | Shared decision rules all personas follow |
 
 ## Personas

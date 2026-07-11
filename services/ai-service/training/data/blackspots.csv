@@ -38,3 +38,4 @@ lat,lng,area,corridor,accident_count,fatal,serious,minor,cause,time_of_day,sourc
 12.843,77.667,Electronic City / Hosur Rd (BTP Electronic City PS jurisdiction),electronic_city,178,42,54,82,reported_crashes,allday,gov
 12.931,77.677,Bellandur ORR (BTP Bellanduru PS jurisdiction),bellandur_orr,57,14,17,26,reported_crashes,allday,gov
 12.91,77.639,HSR Layout Agara junction,hsr_layout,1,0,1,0,overspeeding,night,news
+12.908,77.69,"Kaikondrahalli junction, Sarjapur Road",sarjapur_road,1,0,1,0,junction_conflict,evening,news

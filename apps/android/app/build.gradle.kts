@@ -24,6 +24,11 @@ val localProperties = Properties().apply {
 }
 val mapsApiKey: String = localProperties.getProperty("MAPS_API_KEY", "")
 
+// Backend base URL. Overridable from local.properties (e.g. an ngrok/cloudflared
+// HTTPS tunnel so a sideloaded APK on a physical phone can reach the backend).
+// Defaults to the Android emulator's host loopback (10.0.2.2) when not set.
+val apiBaseUrl: String = localProperties.getProperty("API_BASE_URL", "http://10.0.2.2:8080/api/v1/")
+
 android {
     namespace = "ai.safepath.app"
     compileSdk = 34
@@ -43,10 +48,10 @@ android {
         // Also exposed to Kotlin as BuildConfig.MAPS_API_KEY.
         buildConfigField("String", "MAPS_API_KEY", "\"$mapsApiKey\"")
 
-        // Backend base URL. Android emulator reaches the host machine at 10.0.2.2.
-        // For a physical device on the same LAN, override with the host's LAN IP.
-        // TODO(Phase 1): move to build-type/flavor overrides (debug vs release/staging).
-        buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8080/api/v1/\"")
+        // Backend base URL — value comes from local.properties (see apiBaseUrl above),
+        // falling back to the emulator host loopback. Set API_BASE_URL in local.properties
+        // to a public HTTPS tunnel to run a sideloaded APK on a real phone.
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
     buildTypes {
@@ -133,7 +138,7 @@ dependencies {
     ksp("androidx.room:room-compiler:2.6.1")
 
     // --- Phase 2 (on-device Gemma + voice) — ENABLED for the "why?" feature --
-    // MediaPipe LLM Inference to run Gemma 3 1B on-device. Gemma EXPLAINS the
+    // MediaPipe LLM Inference to run Gemma 4 E2B on-device. Gemma EXPLAINS the
     // backend's score + factor codes; it never predicts. See ai/GemmaExplainer.kt.
     // The quantized `.task` bundle is NOT shipped in the APK (too large) — push it to
     // the device (see README). GemmaExplainer falls back to a template if it's absent.

@@ -3,6 +3,8 @@ package ai.safepath.app.voice
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -101,6 +103,9 @@ class VoiceController(
 
     private var recognizer: SpeechRecognizer? = null
     @Volatile private var isListening = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    // Guards the single automatic retry after a transient server disconnect (error 11).
+    private var serverDisconnectRetry = false
 
     /** Whether on-device/system speech recognition is available on this device. */
     fun isRecognitionAvailable(): Boolean =
@@ -122,6 +127,23 @@ class VoiceController(
             onError("Speech recognition isn't available on this device.")
             return
         }
+        serverDisconnectRetry = false
+        // Offline-first (matches the app's offline ethos); the retry flips to online.
+        beginSession(preferOffline = true, onResult, onError, onReadyForSpeech)
+    }
+
+    /**
+     * Create a fresh recognizer and start one listening session. Split out from
+     * [startListening] so a transient `ERROR_SERVER_DISCONNECTED` (11) — which drops the
+     * service *and* leaves this recognizer unusable — can be recovered by recreating the
+     * recognizer and retrying once with the opposite [preferOffline] setting.
+     */
+    private fun beginSession(
+        preferOffline: Boolean,
+        onResult: (String) -> Unit,
+        onError: (String) -> Unit,
+        onReadyForSpeech: () -> Unit,
+    ) {
         // Recreate per session — SpeechRecognizer is single-shot and holds a live callback.
         cancelListening()
         val sr = SpeechRecognizer.createSpeechRecognizer(appContext)
@@ -145,6 +167,18 @@ class VoiceController(
 
             override fun onError(error: Int) {
                 isListening = false
+                // A server disconnect (11) is usually transient and leaves this recognizer
+                // dead — recreate it and retry ONCE, flipping offline↔online (whichever side
+                // was unavailable). Common on emulators; normally succeeds on real devices.
+                if (error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED && !serverDisconnectRetry) {
+                    serverDisconnectRetry = true
+                    Log.w(TAG, "recognizer server-disconnected; recreating + retrying once")
+                    mainHandler.postDelayed(
+                        { beginSession(!preferOffline, onResult, onError, onReadyForSpeech) },
+                        RETRY_DELAY_MS,
+                    )
+                    return
+                }
                 onError(errorMessage(error))
             }
 
@@ -156,17 +190,7 @@ class VoiceController(
             override fun onEvent(eventType: Int, params: Bundle?) {}
         })
 
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(
-                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-            )
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            // Prefer on-device recognition when the platform supports it (offline-first).
-            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-        }
-        runCatching { sr.startListening(intent) }
+        runCatching { sr.startListening(buildRecognizeIntent(preferOffline)) }
             .onFailure {
                 isListening = false
                 Log.e(TAG, "startListening failed", it)
@@ -174,8 +198,21 @@ class VoiceController(
             }
     }
 
+    private fun buildRecognizeIntent(preferOffline: Boolean): Intent =
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(
+                RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+            )
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, preferOffline)
+        }
+
     /** Cancel an in-progress listening session and release its recognizer. */
     fun cancelListening() {
+        // Drop any scheduled auto-retry so a new tap / teardown doesn't fire a stale session.
+        mainHandler.removeCallbacksAndMessages(null)
         recognizer?.let { r ->
             runCatching { r.cancel() }
             runCatching { r.destroy() }
@@ -198,21 +235,31 @@ class VoiceController(
         pendingUtterances.clear()
     }
 
+    // Driver-facing copy: always a plain, actionable sentence — never a raw error code.
     private fun errorMessage(error: Int): String = when (error) {
-        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error."
-        SpeechRecognizer.ERROR_CLIENT -> "Recognition client error."
+        SpeechRecognizer.ERROR_AUDIO -> "Couldn't access the microphone. Please try again."
+        SpeechRecognizer.ERROR_CLIENT -> "Couldn't start voice search. Please try again."
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
             "Microphone permission is required for Ask AI."
-        SpeechRecognizer.ERROR_NETWORK -> "Network error during recognition."
-        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Recognition timed out."
+        SpeechRecognizer.ERROR_NETWORK -> "Network error — check your connection and retry."
+        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Voice search timed out. Please try again."
         SpeechRecognizer.ERROR_NO_MATCH -> "I didn't catch that. Please try again."
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer is busy. Please retry."
-        SpeechRecognizer.ERROR_SERVER -> "Recognition server error."
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Voice search is busy. Please retry."
+        SpeechRecognizer.ERROR_SERVER -> "Voice service error. Please try again."
+        SpeechRecognizer.ERROR_SERVER_DISCONNECTED ->
+            "Voice search is unavailable right now. Please try again."
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected. Please try again."
-        else -> "Speech recognition error ($error)."
+        SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> "Too many voice requests. Please wait a moment."
+        SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+        SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ->
+            "This language isn't available for voice search."
+        else -> "Voice search isn't available right now."
     }
 
     companion object {
         private const val TAG = "VoiceController"
+
+        /** Small settle delay before the one automatic retry after a server disconnect. */
+        private const val RETRY_DELAY_MS = 250L
     }
 }

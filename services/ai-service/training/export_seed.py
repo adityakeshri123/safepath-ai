@@ -225,7 +225,7 @@ def _top_factor_codes(shap_row, feature_order, feature_row, top_k=_TOP_FACTORS):
     aligned with `feature_order`. Returns an ordered, de-duped list of factor
     code strings.
     """
-    from .factors import ACCIDENT_BLACKSPOT, feature_to_factor
+    from .factors import feature_to_factor
 
     ranked = sorted(
         ((feature_order[i], float(shap_row[i])) for i in range(len(feature_order))),
@@ -244,9 +244,9 @@ def _top_factor_codes(shap_row, feature_order, feature_row, top_k=_TOP_FACTORS):
         chosen.append(code)
         if len(chosen) >= top_k:
             break
-    if not chosen:
-        # Never emit an empty factor list (mirror serving fallback).
-        chosen = [ACCIDENT_BLACKSPOT]
+    # A low-risk row with no risk-increasing feature emits NO factors (mirrors
+    # the serving fallback in app/predict.py) rather than a blanket black-spot
+    # factor — keeps the stored explanation honest and consistent with /predict.
     return chosen
 
 

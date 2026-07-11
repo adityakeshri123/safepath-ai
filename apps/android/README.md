@@ -10,7 +10,7 @@ a 🟢🟡🔴 risk overlay on the map, and on-device Gemma that explains *why* 
   with the 🟢🟡🔴 **risk heatmap** (from `GET /api/v1/risk/heatmap`) and community
   **hazard markers** (`GET /api/v1/hazards`), driven by a `MapViewModel` (MVVM +
   coroutines/Flow).
-- **Phase 2 status (the "wow"):** on-device **Gemma 3 1B** (MediaPipe LLM Inference)
+- **Phase 2 status (the "wow"):** on-device **Gemma 4 E2B** (MediaPipe LLM Inference)
   explains risk in plain language via a **"⚠ Why?"** bottom sheet + **spoken** warnings
   (TextToSpeech), a **mic "Ask AI"** button (SpeechRecognizer), and a **proximity trigger**
   that speaks a warning as the driver approaches a high-risk zone. Gemma explains only —
@@ -114,17 +114,17 @@ To override the base URL for a physical device, change the `API_BASE_URL`
 
 ### 3. On-device Gemma model (Phase 2 — the "Why?" / voice explanations)
 
-The app runs **Gemma 3 1B** on-device via **MediaPipe LLM Inference**
+The app runs **Gemma 4 E2B** on-device via **MediaPipe LLM Inference**
 (`com.google.mediapipe:tasks-genai:0.10.24`). Gemma **explains** the backend's risk score
 and factor codes in plain language and answers free-form "Ask AI" questions — it **never
 predicts** the score (that always comes from `POST /api/v1/risk/score`).
 
-The quantized model bundle (`.task`, ~500 MB–1 GB) is **not** shipped in the APK. Get it
+The quantized model bundle (`.task` / `.litertlm`, ~1–3 GB by quantization) is **not** shipped in the APK. Get it
 onto the device before the demo:
 
-1. Download the Gemma 3 1B MediaPipe `.task` bundle (e.g. `gemma-3-1b-it` int4/int8) from
-   the model source you have access to (Kaggle / Hugging Face "LiteRT / MediaPipe" build).
-   Any single-file MediaPipe LLM `.task` for Gemma works.
+1. Download the Gemma 4 E2B MediaPipe `.task` bundle (e.g. `gemma-4-E2B-it-web.task`) from
+   Hugging Face (`litert-community`) / Kaggle. Any single-file MediaPipe LLM `.task` for
+   Gemma 4 works. (LiteRT-LM `.litertlm` is Google's newer on-device runtime — see the plan.)
 2. Rename it to `gemma.task` and push it to the device with `adb`:
 
    ```bash
@@ -187,7 +187,7 @@ apps/android/
       │  │  ├─ RetrofitClient.kt # BuildConfig.API_BASE_URL + OkHttp logging
       │  │  └─ RiskRepository.kt # thin wrapper over the API (score(), safeRoute(), reportHazard())
       │  ├─ ai/                  # on-device AI
-      │  │  └─ GemmaExplainer.kt # MediaPipe LlmInference (Gemma 3 1B); template fallback
+      │  │  └─ GemmaExplainer.kt # MediaPipe LlmInference (Gemma 4 E2B); template fallback
       │  ├─ voice/               # hands-free voice
       │  │  └─ VoiceController.kt# TextToSpeech (speak) + SpeechRecognizer (Ask AI)
       │  ├─ location/            # driver position + proximity trigger
@@ -222,7 +222,7 @@ apps/android/
       position. Consider true H3 hexagon polygons (`cellToBoundary`) instead of circles.
 
 ### Phase 2 — On-device Gemma + voice
-- [x] Integrate **MediaPipe LLM Inference** (`tasks-genai:0.10.24`) to run **Gemma 3 1B**
+- [x] Integrate **MediaPipe LLM Inference** (`tasks-genai:0.10.24`) to run **Gemma 4 E2B**
       on-device (`ai/GemmaExplainer.kt`). Model bundle pushed via `adb` (see Configuration §3).
 - [x] **Gemma explains, never predicts:** `GemmaExplainer.explain()` / `.ask()` turn the
       backend's `riskScore` + `factors` (fixed vocabulary) into natural-language warnings

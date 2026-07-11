@@ -11,7 +11,7 @@ experience. Read `.claude/docs/02-architecture.md`, `04-api-spec.md`, and
 
 - **Talk only to Spring** (`/api/v1`). Never call ai-service directly. Use a typed API
   client matching `04-api-spec.md`.
-- **Gemma explains, it does not predict.** On-device Gemma 3 1B (MediaPipe LLM Inference)
+- **Gemma explains, it does not predict.** On-device Gemma 4 E2B (MediaPipe LLM Inference)
   turns the API's risk score + factor codes into natural-language warnings and answers
   "why?" / free-form driver questions. The numeric score always comes from the backend.
 - **No business logic in the app.** Routing, scoring, hazard validation are server-side.

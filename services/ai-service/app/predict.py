@@ -11,6 +11,8 @@ this point, mapped onto the fixed FactorCode vocabulary; weights are normalized
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from .model import RiskModel
 from .schemas import (
     FACTOR_LABELS,
@@ -21,6 +23,9 @@ from .schemas import (
     PredictResult,
     RiskLevel,
 )
+
+if TYPE_CHECKING:
+    from training.blackspots import BlackSpot
 
 
 def level_for(score: float) -> RiskLevel:
@@ -40,10 +45,22 @@ def _time_bucket(timestamp: str | None) -> str:
 
 
 def _factor_detail_from_shap(
-    model: RiskModel, feature_row: dict[str, float], top_k: int = 3
+    model: RiskModel,
+    feature_row: dict[str, float],
+    nearest: "BlackSpot | None" = None,
+    top_k: int = 3,
 ) -> list[FactorDetail]:
-    """Map the largest positive SHAP contributions onto FactorCode + weights."""
-    from training.factors import feature_to_factor
+    """Map the largest positive SHAP contributions onto FactorCode + weights.
+
+    Only features that PUSH THIS POINT'S RISK UP (positive SHAP) and resolve to a
+    factor for this row are kept, so the returned factors genuinely reflect what
+    makes THIS point risky — not a fixed list. A point near a real black spot is
+    additionally refined with that spot's dominant cause (junction / heavy truck
+    / speed …) so hotspots don't all read identically. A low-risk point with no
+    risk-increasing feature returns NO factors, rather than a misleading blanket
+    black-spot factor (the old behaviour that made every cell read the same).
+    """
+    from training.factors import cause_to_factor, feature_to_factor
 
     contribs = model.shap_contributions(feature_row)
 
@@ -53,6 +70,7 @@ def _factor_detail_from_shap(
 
     chosen: list[tuple[FactorCode, float]] = []
     seen: set[FactorCode] = set()
+    near_blackspot = False
     for feature_name, shap_val in ranked:
         if shap_val <= 0:
             continue
@@ -67,13 +85,33 @@ def _factor_detail_from_shap(
             continue
         seen.add(code)
         chosen.append((code, abs(float(shap_val))))
+        if code == FactorCode.ACCIDENT_BLACKSPOT:
+            near_blackspot = True
         if len(chosen) >= top_k:
             break
 
-    # If nothing positive mapped (e.g. very low-risk point), fall back to the
-    # single dominant black-spot factor so the response is never empty.
+    # Refine a "near a black spot" explanation with the spot's dominant cause so
+    # each hotspot surfaces a specific factor (Silk Board → high_traffic, a
+    # junction spot → junction) alongside the generic `accident_blackspot`.
+    if near_blackspot and nearest is not None and len(chosen) < top_k:
+        cause_code = cause_to_factor(nearest.cause)
+        if cause_code is not None:
+            try:
+                code = FactorCode(cause_code)
+            except ValueError:
+                code = None
+            if code is not None and code not in seen:
+                # Secondary weight sits below the primary black-spot contribution.
+                secondary = chosen[0][1] * 0.5 if chosen else 1.0
+                chosen.append((code, secondary))
+                seen.add(code)
+
+    # No risk-increasing feature mapped → a genuinely low-risk point (e.g. far
+    # from any black spot, clear conditions). Return no factors instead of a
+    # blanket `accident_blackspot`, so a low-risk cell never claims to be near a
+    # hotspot and the explanation varies cell-to-cell with the score.
     if not chosen:
-        chosen = [(FactorCode.ACCIDENT_BLACKSPOT, 1.0)]
+        return []
 
     total = sum(w for _, w in chosen) or 1.0
     return [
@@ -90,9 +128,9 @@ def predict_point(
     weather = context.weather if context else None
     traffic = context.trafficDensity if context else None
 
-    feature_row, _nearest, _dist = model.featurize(point_lat, point_lng, ts, weather, traffic)
+    feature_row, nearest, _dist = model.featurize(point_lat, point_lng, ts, weather, traffic)
     score = round(model.predict_score(feature_row), 1)
-    detail = _factor_detail_from_shap(model, feature_row)
+    detail = _factor_detail_from_shap(model, feature_row, nearest)
     return score, level_for(score), detail
 
 
