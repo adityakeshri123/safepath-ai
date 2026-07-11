@@ -121,3 +121,58 @@ def cause_to_factor(cause: str | None) -> str | None:
     if not cause:
         return None
     return _CAUSE_TO_FACTOR.get(cause.strip().lower())
+
+
+def rank_factor_codes(
+    contribs: dict[str, float],
+    feature_row: dict[str, float],
+    nearest_cause: str | None = None,
+    top_k: int = 3,
+) -> list[tuple[str, float]]:
+    """Rank feature SHAP contributions → ordered (factor_code, weight) pairs.
+
+    SINGLE SOURCE OF TRUTH for the top-N factor selection used everywhere in the
+    stack, so all three surfaces agree on the factors for a given point:
+      * ``/predict``          — ``app.predict._factor_detail_from_shap`` (weights → factorDetail)
+      * ``/predict/heatmap``  — ``training.precompute`` (per-cell ``factors``)
+      * Postgres seed         — ``training.export_seed`` (``precomputed_risk.factors``)
+
+    Only features that PUSH RISK UP (positive SHAP) and resolve to a FactorCode for
+    this row are kept (via ``feature_to_factor``), de-duped, and truncated to
+    ``top_k``. When the point sits near a real black spot (``ACCIDENT_BLACKSPOT``
+    was chosen) and a slot is free, the spot's dominant ``cause`` is appended as a
+    secondary factor so a hotspot surfaces a spot-specific code (junction /
+    heavy_truck / high_speed) alongside the generic black-spot one.
+
+    ``weight`` is the ``|SHAP|`` that drove the code (secondary cause = 0.5× the
+    top contribution). Returns an EMPTY list for a genuinely low-risk point (no
+    risk-increasing feature), so callers surface no factors rather than a
+    misleading blanket black-spot factor.
+    """
+    ranked = sorted(contribs.items(), key=lambda kv: kv[1], reverse=True)
+
+    chosen: list[tuple[str, float]] = []
+    seen: set[str] = set()
+    near_blackspot = False
+    for feature_name, shap_val in ranked:
+        if shap_val <= 0:
+            continue
+        code = feature_to_factor(feature_name, feature_row)
+        if code is None or code in seen:
+            continue
+        seen.add(code)
+        chosen.append((code, abs(float(shap_val))))
+        if code == ACCIDENT_BLACKSPOT:
+            near_blackspot = True
+        if len(chosen) >= top_k:
+            break
+
+    # Refine "near a black spot" with the spot's dominant cause (secondary factor).
+    if near_blackspot and nearest_cause is not None and len(chosen) < top_k:
+        cause_code = cause_to_factor(nearest_cause)
+        if cause_code is not None and cause_code not in seen:
+            secondary = chosen[0][1] * 0.5 if chosen else 1.0
+            chosen.append((cause_code, secondary))
+            seen.add(cause_code)
+
+    return chosen

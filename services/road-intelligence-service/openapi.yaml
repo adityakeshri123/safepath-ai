@@ -223,6 +223,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/HazardListResponse'
 
+  /model/info:
+    get:
+      tags: [dashboard]
+      summary: Risk model version and validation metrics (transparency / demo)
+      operationId: modelInfo
+      responses:
+        '200':
+          description: Model info + held-out validation metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModelInfoResponse'
+
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -347,6 +360,14 @@ components:
           format: double
         riskLevel:
           $ref: '#/components/schemas/RiskLevel'
+        factors:
+          type: array
+          description: >-
+            Top factor codes for this cell (top-N, from SHAP; same fixed vocabulary as
+            RiskResult.factors). Optional — may be empty for a genuinely low-risk cell.
+            Lets the app explain a cached cell offline without a /risk/score call.
+          items:
+            $ref: '#/components/schemas/FactorCode'
 
     HeatmapResponse:
       type: object
@@ -528,3 +549,40 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TrendPoint'
+
+    ModelInfoResponse:
+      type: object
+      description: Risk model version + validation metrics, measured on a held-out corridor.
+      properties:
+        version:
+          type: string
+          example: '2026.07.11'
+        trainedAt:
+          type: string
+          format: date-time
+        metrics:
+          $ref: '#/components/schemas/ModelMetrics'
+
+    ModelMetrics:
+      type: object
+      description: All measured on the held-out corridor (honest geographic generalization).
+      properties:
+        mae:
+          type: number
+          description: Mean absolute error on the 0–10 score (lower is better).
+          example: 0.2406
+        rmse:
+          type: number
+          description: Root-mean-square error on the 0–10 score.
+          example: 0.3075
+        bandAccuracy:
+          type: number
+          description: Fraction of segments put in the correct low/medium/high band (0–1).
+          example: 0.965
+        rocAucHigh:
+          type: number
+          description: ROC-AUC for the "High-risk" class (0–1).
+          example: 0.9989
+        holdoutArea:
+          type: string
+          example: electronic_city

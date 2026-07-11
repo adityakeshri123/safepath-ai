@@ -28,7 +28,7 @@ import androidx.room.RoomDatabase
         PendingHazardEntity::class,
         CachedExplanationEntity::class,
     ],
-    version = 2, // v2 (Phase 6): + cached_explanations. Destructive migration — it's a cache.
+    version = 3, // v3: heatmap_cells + factors column (offline Gemma). Destructive — it's a cache.
     exportSchema = false,
 )
 abstract class SafePathDatabase : RoomDatabase() {

@@ -65,7 +65,22 @@ visibility · traffic density · nearby active community hazards.
 ## Target / label
 
 Regression to a **0–10 risk score**, derived from historical accident frequency ×
-severity near a segment, adjusted by context. Bucketed to 🟢 low / 🟡 medium / 🔴 high.
+severity near a segment, adjusted by context.
+
+**Band rule (the single source of truth — keep every `level_for` in sync):**
+
+| Band | Score | Meaning |
+|------|-------|---------|
+| 🟢 **Low** | `0 ≤ score < 2` | Calm road, no meaningful accident history nearby. |
+| 🟡 **Medium** | `2 ≤ score < 4` | Some elevated risk (mild blackspot influence / adverse context). |
+| 🔴 **High** | `score ≥ 4` | Genuinely risky — a real blackspot corridor or bad geometry + conditions. |
+
+The score is **calibrated so `> 8` is rare**: 8–10 is reserved for genuinely extreme spots
+(close to a severe blackspot **and** adverse road **and** adverse context at once), so a "9"
+means "accident really likely," not a routine hotspot. A typical dangerous road lands ~4–7.
+These thresholds live in `training/label.py`, `app/predict.py`, `app/scoring.py` (Python),
+the backend `JpaPrecomputedRiskRepository.levelFor` (Java), and the client fallbacks
+(`apps/dashboard/src/theme.ts`, `apps/android/.../Models.kt`) — change all together.
 
 Presented honestly: the score is **historically grounded**, not a black-box guess. Where
 real accident labels are sparse we generate labeled synthetic segments and disclose it.
@@ -95,7 +110,13 @@ rain, low_visibility, high_traffic, accident_blackspot, narrow_road, active_haza
 
 ## Evaluation (keep it honest for judges)
 
-- **Geographic hold-out**: train on some corridors, test on a held-out one → shows the
-  model predicts risk in areas it wasn't trained on (answers "how do you validate?").
-- Report MAE/RMSE on the score; AUC if we also frame high-risk as a class.
+- **Geographic hold-out**: train on some corridors, test on a held-out one (Electronic City)
+  → shows the model predicts risk in areas it wasn't trained on (answers "how do you validate?").
+- **The demo accuracy numbers** (`models/metrics.json`, all on the held-out corridor):
+  - `mae` / `rmse` — regression error on the 0–10 score (lower is better; ~0.25 MAE = predictions
+    land within a quarter-point).
+  - `band_accuracy` — **% of segments the model puts in the correct Low/Med/High band.** This is
+    the headline "accuracy rate" to quote to judges (it maps the regression onto the 3 colors a
+    driver actually sees).
+  - `roc_auc_high` — AUC for "is this High-risk (score ≥ 4)?" framed as a binary classifier.
 - Show a **SHAP summary plot** in the pitch — it makes the model legible.

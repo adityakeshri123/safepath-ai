@@ -105,6 +105,8 @@ def model_info() -> ModelInfo:
             metrics=ModelMetrics(
                 mae=float(metrics.get("mae", 0.0)),
                 rmse=float(metrics.get("rmse", 0.0)),
+                band_accuracy=float(metrics.get("band_accuracy", 0.0)),
+                roc_auc_high=float(metrics.get("roc_auc_high", 0.0)),
                 holdout_area=str(metrics.get("holdout_area", "unknown")),
             ),
             factorVocabulary=list(FactorCode),
@@ -130,7 +132,13 @@ def model_info() -> ModelInfo:
             "visibility_km",
             "traffic_density",
         ],
-        metrics=ModelMetrics(mae=0.7, rmse=1.1, holdout_area="electronic_city"),
+        metrics=ModelMetrics(
+            mae=0.7,
+            rmse=1.1,
+            band_accuracy=0.9,
+            roc_auc_high=0.95,
+            holdout_area="electronic_city",
+        ),
         factorVocabulary=list(FactorCode),
     )
 
@@ -231,15 +239,21 @@ def _grid_heatmap(req: HeatmapRequest) -> HeatmapResponse:
         for c in range(cols):
             lng = min_lng + span_lng * (c + 0.5) / cols
             lat = min_lat + span_lat * (r + 0.5) / rows
+            factors: list = []
             if MODEL.is_ready():
                 from .schemas import Context
 
                 ctx = Context(timestamp=req.time) if req.time else None
-                score, level, _ = real_predict.predict_point(MODEL, lat, lng, ctx)
+                score, level, detail = real_predict.predict_point(MODEL, lat, lng, ctx)
+                # Carry the same top-N factor codes the precomputed path emits, so
+                # a fallback cell is still offline-explainable (contract §2).
+                factors = [d.code for d in detail]
             else:
                 score = mock.score_point(lat, lng)
                 level = mock.level_for(score)
             fake_h3 = f"8c{abs(hash((round(lat, 4), round(lng, 4)))) % (16**13):013x}"
-            cells.append(HeatmapCell(h3=fake_h3, riskScore=score, riskLevel=level))
+            cells.append(
+                HeatmapCell(h3=fake_h3, riskScore=score, riskLevel=level, factors=factors)
+            )
 
     return HeatmapResponse(cells=cells, ttlSeconds=900)

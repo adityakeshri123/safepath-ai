@@ -19,7 +19,7 @@ Design rules honoured:
     language — the numeric XGBoost score is NEVER leaked into the prompt.
   * Gemma's factors are constrained to the fixed FactorCode vocabulary
     (`app/schemas.py`), the same closed set the SHAP path uses.
-  * Same 0-10 scale + the same <4 / <7 band thresholds (`predict.level_for`).
+  * Same 0-10 scale + the same <2 / <4 band thresholds (`predict.level_for`).
   * Reuses the existing google-genai client pattern from `app/news_extract.py`;
     the key comes from GEMINI_API_KEY and is NEVER printed or logged.
   * Graceful, non-crashing: if the key/SDK/model is missing it prints exactly
@@ -41,6 +41,7 @@ import json
 import math
 import os
 import random
+import signal
 import statistics
 import sys
 import time
@@ -279,9 +280,9 @@ def build_prompt(feature_desc: str, vocab: list[str]) -> str:
         "You are a road-accident RISK SCORING model for Bengaluru, India. "
         "Given ONE road segment and its current conditions, estimate how risky it is RIGHT NOW.\n\n"
         "Scoring rubric — a single number from 0 to 10:\n"
-        "  0-4  = LOW risk (band \"low\")\n"
-        "  4-7  = MEDIUM risk (band \"medium\")   (i.e. score >= 4 and < 7)\n"
-        "  7-10 = HIGH risk (band \"high\")        (i.e. score >= 7)\n"
+        "  0-2   = LOW risk (band \"low\")          (i.e. score < 2)\n"
+        "  2-4   = MEDIUM risk (band \"medium\")    (i.e. score >= 2 and < 4)\n"
+        "  4-10  = HIGH risk (band \"high\")        (i.e. score >= 4; reserve 8-10 for genuinely extreme spots)\n"
         "Risk is generally higher close to historical accident black spots, at junctions, "
         "in high-speed zones, in heavy/congested traffic, in rain or low visibility, at night "
         "with poor lighting, and on narrow roads. It is lower far from any black spot in clear, "
@@ -479,27 +480,41 @@ def _jaccard(a: set, b: set) -> float:
 
 
 def _pearson(xs: list[float], ys: list[float]) -> float:
-    try:
-        from scipy.stats import pearsonr
-
-        if len(xs) < 2:
-            return float("nan")
-        r, _ = pearsonr(xs, ys)
-        return float(r)
-    except Exception:
+    """Pearson correlation, pure-python (no scipy dependency)."""
+    n = len(xs)
+    if n < 2:
         return float("nan")
+    mx = statistics.fmean(xs)
+    my = statistics.fmean(ys)
+    sxy = sum((a - mx) * (b - my) for a, b in zip(xs, ys))
+    sxx = sum((a - mx) ** 2 for a in xs)
+    syy = sum((b - my) ** 2 for b in ys)
+    if sxx <= 0 or syy <= 0:
+        return float("nan")  # no variance in one series
+    return sxy / math.sqrt(sxx * syy)
+
+
+def _rank(values: list[float]) -> list[float]:
+    """Average (fractional) ranks, so ties are handled correctly for Spearman."""
+    order = sorted(range(len(values)), key=lambda i: values[i])
+    ranks = [0.0] * len(values)
+    i = 0
+    while i < len(order):
+        j = i
+        while j + 1 < len(order) and values[order[j + 1]] == values[order[i]]:
+            j += 1
+        avg = (i + j) / 2.0 + 1.0  # 1-based average rank for the tie group
+        for k in range(i, j + 1):
+            ranks[order[k]] = avg
+        i = j + 1
+    return ranks
 
 
 def _spearman(xs: list[float], ys: list[float]) -> float:
-    try:
-        from scipy.stats import spearmanr
-
-        if len(xs) < 2:
-            return float("nan")
-        rho, _ = spearmanr(xs, ys)
-        return float(rho)
-    except Exception:
+    """Spearman rank correlation, pure-python (Pearson on ranks)."""
+    if len(xs) < 2:
         return float("nan")
+    return _pearson(_rank(xs), _rank(ys))
 
 
 # --------------------------------------------------------------------------- #
@@ -524,6 +539,57 @@ def _rerun_hint() -> str:
         "cd services/ai-service && "
         "GEMINI_API_KEY=<your-key> python -m training.spikes.gemma_predict_eval"
     )
+
+
+class _Stop(Exception):
+    """Raised by the SIGTERM/SIGINT handler so we finalize partial results."""
+
+
+def compute_metrics(rows_out: list[dict], latencies: list[float], parse_failures: int, cfg: SpikeConfig, model_meta: dict) -> dict:
+    """Aggregate all metrics from whatever points completed (partial-safe)."""
+    paired = [r for r in rows_out if not math.isnan(r["gemma_mean_score"])]
+    xs = [r["xgb_score"] for r in paired]
+    ys = [r["gemma_mean_score"] for r in paired]
+
+    if paired:
+        mae = statistics.fmean([abs(a - b) for a, b in zip(xs, ys)])
+        rmse = math.sqrt(statistics.fmean([(a - b) ** 2 for a, b in zip(xs, ys)]))
+    else:
+        mae = rmse = float("nan")
+
+    band_agree = (
+        statistics.fmean([1.0 if r["gemma_modal_band"] == r["xgb_band"] else 0.0 for r in paired])
+        if paired
+        else float("nan")
+    )
+    bands_order = ["low", "medium", "high"]
+    confusion = {xb: {gb: 0 for gb in bands_order} for xb in bands_order}
+    for r in paired:
+        gb = r["gemma_modal_band"]
+        if gb in bands_order:
+            confusion[r["xgb_band"]][gb] += 1
+
+    return {
+        **model_meta,
+        "n_points": len(rows_out),
+        "n_paired": len(paired),
+        "repeats": cfg.repeats,
+        "temperature": cfg.temperature,
+        "parse_failures": parse_failures,
+        "requested_points": cfg.sample_size,
+        "total_calls": cfg.sample_size * cfg.repeats,
+        "mae": mae,
+        "rmse": rmse,
+        "pearson": _pearson(xs, ys),
+        "spearman": _spearman(xs, ys),
+        "band_agreement": band_agree,
+        "confusion": confusion,
+        "mean_within_point_stdev": statistics.fmean([r["gemma_stdev_score"] for r in rows_out]) if rows_out else float("nan"),
+        "band_flip_rate": statistics.fmean([1.0 if r["band_flipped"] else 0.0 for r in rows_out]) if rows_out else float("nan"),
+        "mean_factor_jaccard": statistics.fmean([r["factor_jaccard"] for r in rows_out]) if rows_out else float("nan"),
+        "mean_latency_ms": statistics.fmean(latencies) if latencies else float("nan"),
+        "median_latency_ms": statistics.median(latencies) if latencies else float("nan"),
+    }
 
 
 # --------------------------------------------------------------------------- #
@@ -593,55 +659,83 @@ def main() -> int:
         print(f"Try another GEMMA_EVAL_MODEL and re-run:\n  {_rerun_hint()}")
         return 0
 
+    model_meta = {
+        "model_id": model_id,
+        "is_gemma4": is_gemma4,
+        "model_note": model_note,
+        "config_mode": cfg_label,
+    }
+
     print("=" * 72)
-    print("Gemma-as-predictor spike — RUNNING")
+    print("Gemma-as-predictor spike — RUNNING", flush=True)
     print("=" * 72)
     print(f"  Gemma model    : {model_id}  (Gemma 4: {is_gemma4})")
     print(f"  selection note : {model_note}")
     print(f"  config mode    : {cfg_label}  temp={cfg.temperature}")
     print(f"  sample_size    : {cfg.sample_size}   repeats: {cfg.repeats}   seed: {cfg.seed}")
     print(f"  total calls    : {cfg.sample_size * cfg.repeats}  (pacing {cfg.sleep_s}s/call)")
-    print("-" * 72)
+    print("-" * 72, flush=True)
 
-    # --- run Gemma over the sample ------------------------------------------ #
+    # --- output paths + incremental CSV (survives a SIGTERM kill) ----------- #
+    os.makedirs(_OUT_DIR, exist_ok=True)
+    runstamp = cfg.run_label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    csv_path = os.path.join(_OUT_DIR, f"gemma_eval_{runstamp}.csv")
+    report_path = os.path.join(_OUT_DIR, "gemma_eval_report.md")
+
     latencies: list[float] = []
     parse_failures = 0
     rows_out: list[dict] = []
 
-    for idx, g in enumerate(ground):
-        prompt = build_prompt(g["feature_desc"], vocab)
-        scores: list[float] = []
-        bands: list[str] = []
-        factor_sets: list[list[str]] = []
-        for _rep in range(cfg.repeats):
-            try:
-                text, dt_ms = _generate_with_retry(client, model_id, prompt, gen_cfg)
-            except Exception as exc:  # noqa: BLE001
-                print(f"  [{g['sp'].point_id}] call failed permanently: {exc}")
-                text, dt_ms = "", float("nan")
-            if not math.isnan(dt_ms):
-                latencies.append(dt_ms)
-            score, band, factors, ok = parse_gemma(text, vocab)
-            if not ok:
-                parse_failures += 1
-            if score is not None:
-                scores.append(score)
-            if band:
-                bands.append(band)
-            factor_sets.append(factors)
-            if cfg.sleep_s > 0:
-                time.sleep(cfg.sleep_s)
+    # SIGTERM/SIGINT -> finalize partial results instead of losing everything.
+    def _handler(signum, _frame):
+        raise _Stop(f"signal {signum}")
 
-        mean_score = statistics.fmean(scores) if scores else float("nan")
-        stdev_score = statistics.pstdev(scores) if len(scores) >= 2 else 0.0
-        modal_band = _mode_band(bands)
-        band_flipped = len(set(b for b in bands if b)) > 1
-        # per-repeat Jaccard vs the (fixed) XGBoost factor set, averaged
-        xgb_fset = set(g["xgb_factors"])
-        jac = statistics.fmean([_jaccard(set(fs), xgb_fset) for fs in factor_sets]) if factor_sets else 0.0
+    signal.signal(signal.SIGTERM, _handler)
+    signal.signal(signal.SIGINT, _handler)
 
-        rows_out.append(
-            {
+    interrupted = False
+    csv_fh = open(csv_path, "w", encoding="utf-8", newline="")
+    csv_writer = csv.writer(csv_fh)
+    csv_writer.writerow(_CSV_COLS)
+    csv_fh.flush()
+
+    try:
+        for idx, g in enumerate(ground):
+            prompt = build_prompt(g["feature_desc"], vocab)
+            scores: list[float] = []
+            bands: list[str] = []
+            factor_sets: list[list[str]] = []
+            pt_latencies: list[float] = []
+            for _rep in range(cfg.repeats):
+                try:
+                    text, dt_ms = _generate_with_retry(client, model_id, prompt, gen_cfg)
+                except _Stop:
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    print(f"  [{g['sp'].point_id}] call failed permanently: {exc}", flush=True)
+                    text, dt_ms = "", float("nan")
+                if not math.isnan(dt_ms):
+                    latencies.append(dt_ms)
+                    pt_latencies.append(dt_ms)
+                score, band, factors, ok = parse_gemma(text, vocab)
+                if not ok:
+                    parse_failures += 1
+                if score is not None:
+                    scores.append(score)
+                if band:
+                    bands.append(band)
+                factor_sets.append(factors)
+                if cfg.sleep_s > 0:
+                    time.sleep(cfg.sleep_s)
+
+            mean_score = statistics.fmean(scores) if scores else float("nan")
+            stdev_score = statistics.pstdev(scores) if len(scores) >= 2 else 0.0
+            modal_band = _mode_band(bands)
+            band_flipped = len(set(b for b in bands if b)) > 1
+            xgb_fset = set(g["xgb_factors"])
+            jac = statistics.fmean([_jaccard(set(fs), xgb_fset) for fs in factor_sets]) if factor_sets else 0.0
+
+            r = {
                 **g,
                 "gemma_scores": scores,
                 "gemma_bands": bands,
@@ -651,82 +745,33 @@ def main() -> int:
                 "gemma_modal_band": modal_band,
                 "band_flipped": band_flipped,
                 "factor_jaccard": jac,
+                "mean_latency_ms": statistics.fmean(pt_latencies) if pt_latencies else float("nan"),
             }
-        )
-        prog = f"[{idx + 1:>3}/{len(ground)}] {g['sp'].point_id} {g['sp'].location_class:<14}"
-        print(
-            f"  {prog} xgb={g['xgb_score']:>4} ({g['xgb_band']:<6}) "
-            f"gemma≈{mean_score:>5.2f} ({str(modal_band):<6}) "
-            f"sd={stdev_score:.2f} flip={'Y' if band_flipped else 'n'}"
-        )
+            rows_out.append(r)
+            csv_writer.writerow(_csv_row_values(r))
+            csv_fh.flush()
 
-    # --- aggregate metrics -------------------------------------------------- #
-    paired = [r for r in rows_out if not math.isnan(r["gemma_mean_score"])]
-    xs = [r["xgb_score"] for r in paired]
-    ys = [r["gemma_mean_score"] for r in paired]
+            prog = f"[{idx + 1:>3}/{len(ground)}] {g['sp'].point_id} {g['sp'].location_class:<14}"
+            print(
+                f"  {prog} xgb={g['xgb_score']:>4} ({g['xgb_band']:<6}) "
+                f"gemma≈{mean_score:>5.2f} ({str(modal_band):<6}) "
+                f"sd={stdev_score:.2f} flip={'Y' if band_flipped else 'n'}",
+                flush=True,
+            )
+    except _Stop as stop:
+        interrupted = True
+        print(f"\n!! received {stop} — finalizing with {len(rows_out)} completed point(s).", flush=True)
+    finally:
+        csv_fh.close()
 
-    if paired:
-        mae = statistics.fmean([abs(a - b) for a, b in zip(xs, ys)])
-        rmse = math.sqrt(statistics.fmean([(a - b) ** 2 for a, b in zip(xs, ys)]))
-    else:
-        mae = rmse = float("nan")
-    pearson = _pearson(xs, ys)
-    spearman = _spearman(xs, ys)
+    metrics = compute_metrics(rows_out, latencies, parse_failures, cfg, model_meta)
+    metrics["interrupted"] = interrupted
 
-    band_agree = (
-        statistics.fmean(
-            [1.0 if r["gemma_modal_band"] == r["xgb_band"] else 0.0 for r in paired]
-        )
-        if paired
-        else float("nan")
-    )
-    # 3x3 confusion: rows = xgb band, cols = gemma modal band
-    bands_order = ["low", "medium", "high"]
-    confusion = {xb: {gb: 0 for gb in bands_order} for xb in bands_order}
-    for r in paired:
-        gb = r["gemma_modal_band"]
-        if gb in bands_order:
-            confusion[r["xgb_band"]][gb] += 1
+    if not rows_out:
+        print("No points completed before stopping — nothing to report.", flush=True)
+        return 0
 
-    mean_within_stdev = statistics.fmean([r["gemma_stdev_score"] for r in rows_out]) if rows_out else float("nan")
-    band_flip_rate = statistics.fmean([1.0 if r["band_flipped"] else 0.0 for r in rows_out]) if rows_out else float("nan")
-    mean_jaccard = statistics.fmean([r["factor_jaccard"] for r in rows_out]) if rows_out else float("nan")
-    mean_latency = statistics.fmean(latencies) if latencies else float("nan")
-    median_latency = statistics.median(latencies) if latencies else float("nan")
-
-    metrics = {
-        "model_id": model_id,
-        "is_gemma4": is_gemma4,
-        "model_note": model_note,
-        "config_mode": cfg_label,
-        "n_points": len(rows_out),
-        "n_paired": len(paired),
-        "repeats": cfg.repeats,
-        "temperature": cfg.temperature,
-        "parse_failures": parse_failures,
-        "total_calls": cfg.sample_size * cfg.repeats,
-        "mae": mae,
-        "rmse": rmse,
-        "pearson": pearson,
-        "spearman": spearman,
-        "band_agreement": band_agree,
-        "confusion": confusion,
-        "mean_within_point_stdev": mean_within_stdev,
-        "band_flip_rate": band_flip_rate,
-        "mean_factor_jaccard": mean_jaccard,
-        "mean_latency_ms": mean_latency,
-        "median_latency_ms": median_latency,
-    }
-
-    # --- write outputs ------------------------------------------------------ #
-    os.makedirs(_OUT_DIR, exist_ok=True)
-    runstamp = cfg.run_label or datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    csv_path = os.path.join(_OUT_DIR, f"gemma_eval_{runstamp}.csv")
-    report_path = os.path.join(_OUT_DIR, "gemma_eval_report.md")
-
-    _write_csv(csv_path, rows_out)
     _write_report(report_path, cfg, metrics, rows_out)
-
     _print_summary(metrics, csv_path, report_path)
     return 0
 
@@ -734,58 +779,64 @@ def main() -> int:
 # --------------------------------------------------------------------------- #
 # Output writers
 # --------------------------------------------------------------------------- #
-def _write_csv(path: str, rows: list[dict]) -> None:
-    cols = [
-        "point_id",
-        "location_class",
-        "lat",
-        "lng",
-        "time_bucket",
-        "weather",
-        "traffic",
-        "feature_desc",
-        "xgb_score",
-        "xgb_band",
-        "xgb_factors",
-        "gemma_scores",
-        "gemma_bands",
-        "gemma_factor_sets",
-        "gemma_mean_score",
-        "gemma_stdev_score",
-        "gemma_modal_band",
-        "band_flipped",
-        "factor_jaccard",
-        "mean_latency_ms_note",
+_CSV_COLS = [
+    "point_id",
+    "location_class",
+    "lat",
+    "lng",
+    "time_bucket",
+    "weather",
+    "traffic",
+    "feature_desc",
+    "xgb_score",
+    "xgb_band",
+    "xgb_factors",
+    "gemma_scores",
+    "gemma_bands",
+    "gemma_factor_sets",
+    "gemma_mean_score",
+    "gemma_stdev_score",
+    "gemma_modal_band",
+    "band_flipped",
+    "factor_jaccard",
+    "mean_latency_ms",
+]
+
+
+def _csv_row_values(r: dict) -> list:
+    sp = r["sp"]
+    return [
+        sp.point_id,
+        sp.location_class,
+        sp.lat,
+        sp.lng,
+        sp.time_bucket,
+        sp.weather,
+        sp.traffic,
+        r["feature_desc"],
+        r["xgb_score"],
+        r["xgb_band"],
+        json.dumps(r["xgb_factors"]),
+        json.dumps([round(s, 3) for s in r["gemma_scores"]]),
+        json.dumps(r["gemma_bands"]),
+        json.dumps(r["gemma_factor_sets"]),
+        round(r["gemma_mean_score"], 3) if not math.isnan(r["gemma_mean_score"]) else "",
+        round(r["gemma_stdev_score"], 3),
+        r["gemma_modal_band"] or "",
+        "yes" if r["band_flipped"] else "no",
+        round(r["factor_jaccard"], 3),
+        round(r.get("mean_latency_ms", float("nan")), 0)
+        if not math.isnan(r.get("mean_latency_ms", float("nan")))
+        else "",
     ]
+
+
+def _write_csv(path: str, rows: list[dict]) -> None:
     with open(path, "w", encoding="utf-8", newline="") as fh:
         w = csv.writer(fh)
-        w.writerow(cols)
+        w.writerow(_CSV_COLS)
         for r in rows:
-            sp = r["sp"]
-            w.writerow(
-                [
-                    sp.point_id,
-                    sp.location_class,
-                    sp.lat,
-                    sp.lng,
-                    sp.time_bucket,
-                    sp.weather,
-                    sp.traffic,
-                    r["feature_desc"],
-                    r["xgb_score"],
-                    r["xgb_band"],
-                    json.dumps(r["xgb_factors"]),
-                    json.dumps([round(s, 3) for s in r["gemma_scores"]]),
-                    json.dumps(r["gemma_bands"]),
-                    json.dumps(r["gemma_factor_sets"]),
-                    round(r["gemma_mean_score"], 3) if not math.isnan(r["gemma_mean_score"]) else "",
-                    round(r["gemma_stdev_score"], 3),
-                    r["gemma_modal_band"] or "",
-                    "yes" if r["band_flipped"] else "no",
-                    round(r["factor_jaccard"], 3),
-                    "see report for aggregate latency",
-                ]
-            )
+            w.writerow(_csv_row_values(r))
 
 
 def _fmt(x: float, nd: int = 3) -> str:
@@ -819,9 +870,15 @@ def _write_report(path: str, cfg: SpikeConfig, m: dict, rows: list[dict]) -> Non
     lines.append(f"- **Selection note:** {m['model_note']}")
     lines.append(f"- **Generation config accepted:** `{m['config_mode']}`  (temperature {m['temperature']})")
     lines.append(
-        f"- **Sample:** {m['n_points']} points × {m['repeats']} repeats = {m['total_calls']} calls "
+        f"- **Sample:** {m['n_points']} points × {m['repeats']} repeats "
         f"({m['n_paired']} points yielded a parseable score; {m['parse_failures']} repeat-level parse failures)."
     )
+    if m.get("interrupted") or m["n_points"] < m.get("requested_points", m["n_points"]):
+        lines.append(
+            f"- **NOTE — run was truncated:** {m['n_points']} of {m.get('requested_points', m['n_points'])} "
+            "requested points completed before the process was stopped (hosted Gemma latency + a wall-clock "
+            "limit). Metrics below are computed on the completed points; the CSV holds every completed row."
+        )
     lines.append("")
     lines.append("## Headline metrics (Gemma vs XGBoost ground truth)")
     lines.append("")

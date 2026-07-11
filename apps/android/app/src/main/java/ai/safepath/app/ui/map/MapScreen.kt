@@ -521,8 +521,9 @@ fun MapScreen(
                     )
                 }
                 // Compact "Why?" pill — explains the driver's position via Gemma. When a risk
-                // zone is near it BLINKS red and shows the level; tapping it then opens that
-                // zone's exact reason (score + factors) instead of the current position.
+                // zone is near it BLINKS in that zone's risk colour and shows the level;
+                // tapping it then opens that zone's exact reason (score + factors) instead of
+                // the current position.
                 val alert = uiState.activeAlert
                 val pulse by rememberInfiniteTransition(label = "why-alert").animateFloat(
                     initialValue = 0f,
@@ -530,19 +531,20 @@ fun MapScreen(
                     animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
                     label = "why-pulse",
                 )
-                val container = if (alert != null) {
-                    lerp(
-                        MaterialTheme.colorScheme.errorContainer,
-                        MaterialTheme.colorScheme.error,
-                        pulse,
-                    )
+                // Pulse in the zone's risk colour so severity reads at a glance while driving:
+                // yellow/amber for MEDIUM, red for HIGH (same tokens as the map legend). The
+                // pulse brightens the colour toward white; text colour is fixed per level so it
+                // stays legible across the whole pulse.
+                val alertBase = alert?.let { riskColor(it.riskLevel) }
+                val container = if (alertBase != null) {
+                    lerp(alertBase, lerp(alertBase, Color.White, 0.30f), pulse)
                 } else {
                     MaterialTheme.colorScheme.primaryContainer
                 }
-                val onContainer = if (alert != null) {
-                    MaterialTheme.colorScheme.onError
-                } else {
-                    MaterialTheme.colorScheme.onPrimaryContainer
+                val onContainer = when (alert?.riskLevel) {
+                    null -> MaterialTheme.colorScheme.onPrimaryContainer
+                    RiskLevel.MEDIUM, RiskLevel.UNKNOWN -> Color(0xFF3D2E00) // dark text on amber
+                    else -> Color.White // red (and green) are dark enough for white text
                 }
                 Surface(
                     onClick = {

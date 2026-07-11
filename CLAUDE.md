@@ -63,6 +63,7 @@ Python + React). Each sub-project has its own build system and talks over HTTP.
 | [`.claude/docs/09-hackathon-alignment.md`](.claude/docs/09-hackathon-alignment.md) | **Alignment vs the DeepMind Bangalore hackathon (official rules): 4 problem statements, real rubric, the New-Work-Only DQ risk** |
 | [`.claude/docs/10-gemini-maximization.md`](.claude/docs/10-gemini-maximization.md) | **The build plan: net-new PS1 (Live API) + Gemma 4 agent using SafePath as a tool; 6.5-hr schedule, demo scripts** |
 | [`.claude/docs/engineering-principles.md`](.claude/docs/engineering-principles.md) | Shared decision rules all personas follow |
+| [`.claude/docs/coding-guidelines.md`](.claude/docs/coding-guidelines.md) | Code-level rules: one-file-per-feature, headers, docstrings, `Design.md`, logging (incl. genai), central config, testable scripts |
 
 ## Personas
 

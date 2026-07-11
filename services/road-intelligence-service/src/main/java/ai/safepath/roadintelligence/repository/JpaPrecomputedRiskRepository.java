@@ -1,5 +1,6 @@
 package ai.safepath.roadintelligence.repository;
 
+import ai.safepath.roadintelligence.domain.FactorCode;
 import ai.safepath.roadintelligence.domain.RiskLevel;
 import ai.safepath.roadintelligence.domain.entity.PrecomputedRiskEntity;
 import ai.safepath.roadintelligence.dto.HeatmapCell;
@@ -81,10 +82,39 @@ public class JpaPrecomputedRiskRepository implements PrecomputedRiskRepository {
         }
         List<HeatmapCell> cells = new ArrayList<>(peakByCell.size());
         for (PrecomputedRiskEntity row : peakByCell.values()) {
-            cells.add(new HeatmapCell(row.getH3(), score(row), levelFor(row)));
+            cells.add(new HeatmapCell(row.getH3(), score(row), levelFor(row), factorsFor(row)));
         }
         cells.sort(Comparator.comparingDouble(HeatmapCell::riskScore).reversed());
         return cells;
+    }
+
+    /**
+     * Parse the entity's {@code ;}-joined factor string onto the fixed {@link FactorCode}
+     * vocabulary: split on {@code ;}, trim, drop blanks/duplicates, and skip any token not in the
+     * enum. Returns an empty list when the column is null/blank (the field is optional — a
+     * genuinely low-risk cell may legitimately carry no factors).
+     */
+    private static List<FactorCode> factorsFor(PrecomputedRiskEntity row) {
+        String raw = row.getFactors();
+        if (raw == null || raw.isBlank()) {
+            return List.of();
+        }
+        List<FactorCode> factors = new ArrayList<>();
+        for (String token : raw.split(";")) {
+            String code = token.trim();
+            if (code.isEmpty()) {
+                continue;
+            }
+            try {
+                FactorCode factor = FactorCode.fromJson(code);
+                if (!factors.contains(factor)) {
+                    factors.add(factor);
+                }
+            } catch (IllegalArgumentException ignored) {
+                // Unknown code (not in the fixed vocabulary): skip it, keep the rest.
+            }
+        }
+        return factors;
     }
 
     private static double score(PrecomputedRiskEntity row) {
@@ -102,10 +132,12 @@ public class JpaPrecomputedRiskRepository implements PrecomputedRiskRepository {
             }
         }
         double s = score(row);
-        if (s >= 7.0) {
+        // Bands (0–10 scale, must match app.predict.level_for / training.label.level_for):
+        //   LOW  < 2 · MEDIUM [2,4) · HIGH ≥ 4.
+        if (s >= 4.0) {
             return RiskLevel.HIGH;
         }
-        if (s >= 4.0) {
+        if (s >= 2.0) {
             return RiskLevel.MEDIUM;
         }
         return RiskLevel.LOW;

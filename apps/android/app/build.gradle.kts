@@ -114,6 +114,13 @@ dependencies {
     // Android Maps utility library (spherical geometry, clustering helpers used later).
     implementation("com.google.maps.android:android-maps-utils:3.8.2")
 
+    // Google Places SDK for Android — the search bar's type-ahead. Gives ranked, NAMED
+    // places (exactly like the Google Maps search box) instead of the postal-address rows
+    // android.location.Geocoder returns. See MapViewModel.autocomplete / fetchPlaceLatLng.
+    implementation("com.google.android.libraries.places:places:4.1.0")
+    // Bridges the Places Task API into coroutines (Task.await) for the ViewModel.
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
+
     // Uber H3 — decode heatmap cell IDs (H3 indexes) to their lat/lng centers so
     // each cell can be drawn as a translucent circle on the map. Backend owns the
     // scoring; the app only decodes + renders.

@@ -93,10 +93,15 @@ def build_training_table():
 def main() -> int:
     import numpy as np
     import xgboost as xgb
-    from sklearn.metrics import mean_absolute_error, mean_squared_error
+    from sklearn.metrics import (
+        mean_absolute_error,
+        mean_squared_error,
+        roc_auc_score,
+    )
 
     from .features import DECAY_M, FEATURE_DISPLAY, FEATURE_ORDER
     from .factors import FACTOR_VOCABULARY
+    from .label import level_for
 
     np.random.seed(SEED)
 
@@ -142,6 +147,36 @@ def main() -> int:
     # Also report in-sample fit on the training corridors (sanity signal).
     pred_train = holdout_model.predict(X_train)
     train_mae = float(mean_absolute_error(y_train, pred_train))
+
+    # --- Demo accuracy metrics under the NEW bands (same geo hold-out) ------
+    # These frame the model with the re-banded thresholds (LOW <2, MED 2-<4,
+    # HIGH >=4) so the pitch can quote a single "accuracy %".
+    _BANDS = ["low", "medium", "high"]
+    true_bands = [level_for(float(v)) for v in y_test]
+    pred_bands = [level_for(float(v)) for v in pred_test]
+
+    band_accuracy = (
+        float(np.mean([t == p for t, p in zip(true_bands, pred_bands)]))
+        if len(true_bands)
+        else 0.0
+    )
+
+    # 3x3 confusion matrix (rows = true band, cols = predicted band).
+    confusion = {t: {p: 0 for p in _BANDS} for t in _BANDS}
+    for t, p in zip(true_bands, pred_bands):
+        confusion[t][p] += 1
+
+    # ROC-AUC: "true High (score >= 4)" as the positive class, predicted score as
+    # the ranker. Guard the degenerate single-class case (roc_auc needs both).
+    y_true_high = (y_test >= 4.0).astype(int)
+    if 0 < int(y_true_high.sum()) < len(y_true_high):
+        roc_auc_high = float(roc_auc_score(y_true_high, pred_test))
+    else:
+        roc_auc_high = None  # only one class present in hold-out
+    print(
+        f"[train] band_accuracy={band_accuracy:.3f} "
+        f"roc_auc_high={roc_auc_high if roc_auc_high is None else round(roc_auc_high, 3)}"
+    )
 
     # Final shipped model: retrain on ALL corridors for the best coverage.
     print("[train] fitting final model on all corridors ...")
@@ -207,6 +242,11 @@ def main() -> int:
         "mae": round(mae, 4),
         "rmse": round(rmse, 4),
         "train_mae": round(train_mae, 4),
+        # Demo accuracy under the re-banded thresholds (LOW <2, MED 2-<4, HIGH >=4).
+        "bands": {"low": "score < 2.0", "medium": "2.0 <= score < 4.0", "high": "score >= 4.0"},
+        "band_accuracy": round(band_accuracy, 4),
+        "confusion": confusion,
+        "roc_auc_high": None if roc_auc_high is None else round(roc_auc_high, 4),
         "holdout_area": HOLDOUT_CORRIDOR,
         "n_rows": int(len(df)),
         "n_train_rows": int(len(X_train)),

@@ -32,8 +32,10 @@ export function riskLabel(level: RiskLevel): string {
  * is available.
  */
 export function scoreToRiskLevel(score: number): RiskLevel {
-  if (score >= 7) return 'high';
-  if (score >= 4) return 'medium';
+  // Bands (0–10): LOW < 2 · MEDIUM [2,4) · HIGH ≥ 4. Must match the backend +
+  // ai-service level_for so a client-derived color matches a server-sent one.
+  if (score >= 4) return 'high';
+  if (score >= 2) return 'medium';
   return 'low';
 }
 

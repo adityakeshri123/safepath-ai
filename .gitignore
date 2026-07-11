@@ -79,3 +79,6 @@ local.properties
 *.pem
 service-account*.json
 google-maps-api-key*
+
+# ---- generated scratch output ----
+services/ai-service/training/spikes/out/

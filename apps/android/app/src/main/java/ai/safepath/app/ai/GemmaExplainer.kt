@@ -64,7 +64,7 @@ class GemmaExplainer(
     /**
      * The editable co-pilot "system prompt" (`assets/gemma_copilot_rules.md`), loaded once
      * and prepended to every generation so Gemma has a consistent persona + output contract
-     * (max 3 spoken lines, factor-aware, never reads numbers). Falls back to a built-in copy
+     * (15–20 words, factor-aware, never reads numbers). Falls back to a built-in copy
      * if the asset is missing — edit the .md to tune the summaries without recompiling.
      */
     private val copilotRules: String by lazy { loadCopilotRules(appContext) }
@@ -75,8 +75,8 @@ class GemmaExplainer(
     /**
      * Explain a backend risk result in one short, spoken-friendly sentence with brief
      * advice. Builds a **stable** prompt from the fixed-vocabulary factors so Gemma's
-     * output stays consistent across runs. Never throws — on any failure it returns the
-     * TEMPLATE fallback.
+     * output stays consistent across runs, then clamps it to [MAX_WORDS]. Never throws —
+     * on any failure it returns the TEMPLATE fallback.
      *
      * @param riskScore backend score (0–10), display/context only — echoed, never recomputed.
      * @param riskLevel backend level (low | medium | high).
@@ -91,10 +91,10 @@ class GemmaExplainer(
         val generated = generate(prompt)
         return if (generated != null) {
             Log.i(TAG, "explain() answered by GEMMA")
-            Explanation(generated, Source.GEMMA)
+            Explanation(clampWords(generated, MAX_WORDS), Source.GEMMA)
         } else {
             Log.i(TAG, "explain() answered by TEMPLATE fallback")
-            Explanation(templateExplanation(riskLevel, factors), Source.TEMPLATE)
+            Explanation(clampWords(templateExplanation(riskLevel, factors), MAX_WORDS), Source.TEMPLATE)
         }
     }
 
@@ -109,7 +109,7 @@ class GemmaExplainer(
         val generated = generate(prompt)
         return if (generated != null) {
             Log.i(TAG, "ask() answered by GEMMA")
-            Explanation(generated, Source.GEMMA)
+            Explanation(clampWords(generated, MAX_WORDS), Source.GEMMA)
         } else {
             Log.i(TAG, "ask() answered by TEMPLATE fallback")
             Explanation(templateAnswer(contextSummary), Source.TEMPLATE)
@@ -197,6 +197,15 @@ class GemmaExplainer(
         private const val MAX_TOP_K = 40
 
         /**
+         * Hard word cap on the SPOKEN/displayed explanation. The prompt already asks for
+         * 15–20 words, but small on-device models routinely overrun a soft limit, so
+         * [clampWords] enforces this ceiling on the actual Gemma output as a safety net.
+         * Public so the same ceiling can be re-applied to previously-cached wording
+         * (see [ExplanationStore]) — old long text is shortened on read, not just on write.
+         */
+        const val MAX_WORDS = 20
+
+        /**
          * Default lookup order for the model bundle:
          *  1. `filesDir/gemma.task`   — app-private, survives reinstall-free updates.
          *  2. `/data/local/tmp/gemma.task` — the quick `adb push` dev location.
@@ -222,7 +231,8 @@ class GemmaExplainer(
         private val DEFAULT_COPILOT_RULES: String = """
             You are SafePath, a calm in-car road-safety co-pilot speaking to a moving driver.
             You explain the backend's risk assessment — never invent or change the level, score, or factors.
-            Rules: maximum 3 short spoken lines; never say numbers, scores, or codes; name only the top 1–2 factors;
+            Rules: 15–20 words total, one or two very short sentences — never longer; start directly with the risk,
+            no "okay"/"let's be clear"/preamble; never say numbers, scores, or codes; name only the top 1–2 factors;
             lead with the risk level in plain words, then the main reason, then one concrete action; calm, never alarmist.
         """.trimIndent()
 
@@ -231,7 +241,7 @@ class GemmaExplainer(
         /**
          * Explain prompt = the editable co-pilot [rules] (persona + output contract) followed
          * by the backend's assessment fed in as structured context (level + severity + the
-         * factors). The rules cap the reply at 3 spoken lines and forbid reading the number.
+         * factors). The rules cap the reply length and forbid reading the number.
          */
         fun buildExplainPrompt(
             rules: String,
@@ -244,7 +254,7 @@ class GemmaExplainer(
             append("Risk level: ${riskLevel.wire()}\n")
             append("Severity (internal only — never say this number): ${"%.1f".format(riskScore)}/10\n")
             append("Contributing factors: ${factorsText(factors)}\n")
-            append("\nGive the driver the spoken heads-up now, following the rules (max 3 short lines).")
+            append("\nGive the driver the spoken heads-up now, following the rules (15–20 words, start directly with the risk).")
         }
 
         /** Free-form Q&A prompt: same [rules], grounded strictly in the supplied risk context. */
@@ -254,7 +264,7 @@ class GemmaExplainer(
                 append("\n\n--- Current risk context ---\n")
                 append(contextSummary)
                 append("\n\nDriver's question: ${question.trim()}\n")
-                append("Answer using ONLY this context, following the rules above (max 3 short lines).")
+                append("Answer using ONLY this context, following the rules above (15–20 words, start directly with the answer).")
             }
 
         // --- Template fallbacks (used when the model is absent) --------------
@@ -285,6 +295,62 @@ class GemmaExplainer(
                 "detailed answer."
 
         // --- Small text helpers ----------------------------------------------
+
+        /**
+         * Enforce the spoken-length ceiling on model output. Prefers a clean sentence
+         * boundary: keeps whole sentences while the running word count stays within
+         * [maxWords]. If even the first sentence is too long (the model ran on without
+         * punctuation), it hard-truncates to [maxWords] words and re-terminates with a
+         * period. Collapses whitespace/newlines so the sheet + TTS get one tidy line.
+         */
+        fun clampWords(text: String, maxWords: Int): String {
+            val normalized = stripLeadingFiller(text.replace(Regex("\\s+"), " ").trim())
+            if (normalized.isEmpty()) return normalized
+            if (normalized.split(' ').size <= maxWords) return normalized
+
+            // Keep as many whole sentences as fit within the budget.
+            val sentences = Regex("[^.!?]+[.!?]?").findAll(normalized).map { it.value.trim() }
+                .filter { it.isNotEmpty() }.toList()
+            val kept = StringBuilder()
+            var words = 0
+            for (sentence in sentences) {
+                val n = sentence.split(' ').size
+                if (words > 0 && words + n > maxWords) break
+                if (kept.isNotEmpty()) kept.append(' ')
+                kept.append(sentence)
+                words += n
+                if (words >= maxWords) break
+            }
+            if (kept.isNotEmpty() && words <= maxWords) return kept.toString()
+
+            // First sentence alone overran — hard cut at the word boundary.
+            val truncated = normalized.split(' ').take(maxWords).joinToString(" ")
+                .trimEnd(',', ';', ':', '—', '-', ' ')
+            return if (truncated.endsWith('.') || truncated.endsWith('!') || truncated.endsWith('?')) {
+                truncated
+            } else {
+                "$truncated."
+            }
+        }
+
+        /**
+         * Leading conversational filler small models like to open with ("Okay driver, …",
+         * "Alright, so …", "Well, look …"). We ask the prompt not to, but strip it here too
+         * so the sheet + TTS start directly on the risk. Removes up to a few stacked openers
+         * plus a leading "driver" vocative, then re-capitalises. No-op if stripping would
+         * leave too little text (guards against eating a genuinely short sentence).
+         */
+        private val LEADING_FILLER = Regex(
+            "^(?:(?:okay|ok|alright|all right|well|so|now|right|look|listen|hey|hi|hello|" +
+                "um+|uh+|erm|driver)[\\s,.:;'’—–-]+){1,4}",
+            RegexOption.IGNORE_CASE,
+        )
+
+        private fun stripLeadingFiller(text: String): String {
+            val stripped = text.replaceFirst(LEADING_FILLER, "").trim()
+            if (stripped.length < 8 || stripped.split(' ').size < 3) return text
+            return stripped.replaceFirstChar { it.uppercase() }
+        }
 
         private fun factorsText(factors: List<String>): String {
             val clean = factors.filter { it.isNotBlank() }

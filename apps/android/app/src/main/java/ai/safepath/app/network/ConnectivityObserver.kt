@@ -16,8 +16,14 @@ import kotlinx.coroutines.flow.distinctUntilChanged
  *  - the persistent **offline banner** (driver must know the risk data may be saved/old);
  *  - the hazard-report **sync queue** — a transition back online flushes queued reports.
  *
- * "Online" means a network with INTERNET capability that the platform has VALIDATED
- * (airplane mode, and Wi-Fi with no actual internet, both count as offline). Requires
+ * "Online" means the device has a default network advertising INTERNET capability. We
+ * deliberately do NOT require `NET_CAPABILITY_VALIDATED`: the platform validates a network
+ * by probing a Google endpoint, and that probe is routinely absent or slow on emulators,
+ * behind VPNs/corporate proxies, and on tunneled dev backends — all of which would flash a
+ * false "Offline" banner even while the app reaches its own backend fine. Airplane mode / no
+ * active network still reads offline (no default network). A network that is up but genuinely
+ * can't reach OUR backend is caught separately by [ai.safepath.app.data.RiskRepository]
+ * (the "showing saved data" / stale-cache path), so relaxing this is safe. Requires
  * `ACCESS_NETWORK_STATE` (declared in the manifest; not a runtime permission).
  */
 class ConnectivityObserver(appContext: Context) {
@@ -25,12 +31,11 @@ class ConnectivityObserver(appContext: Context) {
     private val connectivityManager =
         appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
-    /** Synchronous snapshot — true when a validated internet connection exists right now. */
+    /** Synchronous snapshot — true when a default network with INTERNET capability exists now. */
     fun isOnline(): Boolean {
         val network = connectivityManager.activeNetwork ?: return false
         val caps = connectivityManager.getNetworkCapabilities(network) ?: return false
-        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
     /**
@@ -44,7 +49,6 @@ class ConnectivityObserver(appContext: Context) {
         // fake cellular) would keep overwriting the state while Wi-Fi is fine.
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                // The new default may not be validated yet; onCapabilitiesChanged follows.
                 trySend(isOnline())
             }
 
@@ -54,10 +58,8 @@ class ConnectivityObserver(appContext: Context) {
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                trySend(
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED),
-                )
+                // INTERNET only — see the class doc on why we don't gate on VALIDATED.
+                trySend(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
             }
         }
 

@@ -58,13 +58,16 @@ Returns risk grid for the current map viewport (for the overlay + offline cache)
 ```json
 {
   "cells": [
-    { "h3": "8c2a100d2...", "riskScore": 7.2, "riskLevel": "high" }
+    { "h3": "8c2a100d2...", "riskScore": 7.2, "riskLevel": "high", "factors": ["accident_blackspot", "high_traffic"] }
   ],
   "generatedAt": "2026-07-01T21:30:00+05:30",
   "ttlSeconds": 900
 }
 ```
 `ttlSeconds` tells the app how long to trust the cached tile offline.
+`factors` is the ordered top-N factor codes for the cell (same fixed vocabulary as
+`/risk/score`; **optional — may be `[]`** for a genuinely low-risk cell). It lets the app
+explain a **cached** cell with on-device Gemma offline, without a live `/risk/score` call.
 
 ---
 
@@ -152,6 +155,26 @@ Active hazards in a viewport (for map + offline sync).
 
 ### `GET /api/v1/dashboard/heatmap?region={id}` → same shape as risk heatmap, wider area.
 ### `GET /api/v1/dashboard/hazards?status=active` → hazard queue for triage.
+
+## 6. Model transparency
+
+### `GET /api/v1/model/info`
+Risk-model version + validation metrics, for the dashboard / pitch. Proxies the ai-service
+`/model/info` (see 07-risk-engine.md); all metrics are measured on a **held-out corridor**
+(the model never trained on it). Degrades to zeros if the ai-service is unavailable.
+```json
+{
+  "version": "2026.07.11",
+  "trainedAt": "2026-07-11T14:37:35Z",
+  "metrics": {
+    "mae": 0.24,                 // avg error on the 0–10 score (lower = better)
+    "rmse": 0.31,
+    "bandAccuracy": 0.965,       // % of segments in the correct low/med/high band (0–1)
+    "rocAucHigh": 0.999,         // AUC for the "High-risk" class (0–1)
+    "holdoutArea": "electronic_city"
+  }
+}
+```
 
 ---
 

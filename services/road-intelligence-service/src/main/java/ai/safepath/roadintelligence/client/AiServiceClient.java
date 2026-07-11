@@ -90,6 +90,28 @@ public class AiServiceClient {
     }
 
     /**
+     * Fetch the risk model's metadata + validation metrics ({@code GET /model/info},
+     * 07-risk-engine.md) for the dashboard's transparency panel.
+     *
+     * <p>Best-effort like {@link #predict}: on any transport/parse error (or an empty body) it
+     * logs the problem and returns {@code null} so the caller can degrade to a placeholder rather
+     * than {@code 500} the dashboard.</p>
+     *
+     * @return model info + metrics, or {@code null} when the ai-service is unavailable
+     */
+    public AiModelInfoResponse getModelInfo() {
+        try {
+            return restClient.get()
+                    .uri("/model/info")
+                    .retrieve()
+                    .body(AiModelInfoResponse.class);
+        } catch (Exception e) {
+            log.warn("ai-service /model/info failed ({}); model metrics unavailable", e.toString());
+            return null;
+        }
+    }
+
+    /**
      * Build a safe fallback response — one medium-risk, {@code unknown}-factor result per
      * requested point — for when the ai-service cannot be reached.
      */

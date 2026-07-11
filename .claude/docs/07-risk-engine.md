@@ -70,7 +70,7 @@ Transparency for the demo.
   "version": "2026.07.01",
   "trainedAt": "2026-07-01T10:00:00Z",
   "features": ["road_type", "lanes", "speed_limit", "accident_count", "time_bucket", "..."],
-  "metrics": { "mae": 0.7, "rmse": 1.1, "holdout_area": "electronic_city" },
+  "metrics": { "mae": 0.7, "rmse": 1.1, "band_accuracy": 0.94, "roc_auc_high": 0.97, "holdout_area": "electronic_city" },
   "factorVocabulary": ["poor_lighting", "heavy_truck_traffic", "..."]
 }
 ```
